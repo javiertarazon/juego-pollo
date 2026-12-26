@@ -1,27 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { updateMLFromGame } from '@/lib/ml/reinforcement-learning';
-
-const MULTIPLIERS = {
-  4: 1.7,
-  5: 1.99,
-  6: 2.34,
-  7: 2.66,
-  8: 3.0,
-  9: 3.4,
-  10: 3.84,
-  11: 4.35,
-  12: 4.96,
-  13: 5.65,
-  14: 6.44,
-  15: 7.35,
-  16: 8.4,
-  17: 9.6,
-  18: 10.96,
-  19: 12.52,
-  20: 14.32,
-  21: 16.37,
-} as const;
+import { obtenerTablaMultiplicadores } from '@/lib/multipliers';
 
 // POST /api/chicken/result - Submit game result from real gameplay
 export async function POST(req: NextRequest) {
@@ -29,8 +9,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const {
       boneCount = 3,
-      revealedPositions = [],
-      bonePositions = [],
+      revealedPositions,
+      bonePositions,
       cashOutPosition,
       hitBone = false,
       objetivo = 0,
@@ -38,7 +18,52 @@ export async function POST(req: NextRequest) {
       streakStateId = 'default',
     } = body;
 
+    if (!Number.isInteger(boneCount) || boneCount < 2 || boneCount > 4) {
+      return NextResponse.json({ error: 'boneCount must be an integer between 2 and 4' }, { status: 400 });
+    }
+
+    if (!isValidPositionList(bonePositions) || bonePositions.length !== boneCount ||
+        new Set(bonePositions).size !== boneCount) {
+      return NextResponse.json(
+        { error: `bonePositions must contain exactly ${boneCount} unique positions from 1 to 25` },
+        { status: 400 }
+      );
+    }
+
+    if (!isValidPositionList(revealedPositions) || revealedPositions.length === 0 ||
+        new Set(revealedPositions).size !== revealedPositions.length) {
+      return NextResponse.json(
+        { error: 'revealedPositions must contain unique positions from 1 to 25' },
+        { status: 400 }
+      );
+    }
+
+    if (typeof hitBone !== 'boolean') {
+      return NextResponse.json({ error: 'hitBone must be a boolean' }, { status: 400 });
+    }
+
     const safeCashOutPosition = cashOutPosition ?? 0;
+    const revealedBonePositions = revealedPositions.filter((pos: number) => bonePositions.includes(pos));
+    const outcomeIsValid = hitBone
+      ? safeCashOutPosition === 0 &&
+        revealedBonePositions.length === 1 &&
+        revealedPositions[revealedPositions.length - 1] === revealedBonePositions[0]
+      : Number.isInteger(cashOutPosition) &&
+        safeCashOutPosition === revealedPositions.length &&
+        revealedBonePositions.length === 0;
+
+    if (!outcomeIsValid) {
+      return NextResponse.json(
+        { error: 'The revealed sequence, hitBone, and cashOutPosition do not describe a complete game outcome' },
+        { status: 400 }
+      );
+    }
+
+    const payoutTable = obtenerTablaMultiplicadores(boneCount);
+    const multiplier = safeCashOutPosition > 0 && payoutTable
+      ? payoutTable[safeCashOutPosition] || 0
+      : 0;
+    const multiplierDefined = safeCashOutPosition > 0 && payoutTable?.[safeCashOutPosition] !== undefined;
 
     // Create the game
     const game = await db.chickenGame.create({
@@ -47,9 +72,7 @@ export async function POST(req: NextRequest) {
         revealedCount: revealedPositions.length,
         hitBone,
         cashOutPosition: safeCashOutPosition,
-        multiplier: safeCashOutPosition > 0
-          ? MULTIPLIERS[safeCashOutPosition as keyof typeof MULTIPLIERS] || 0
-          : 0,
+        multiplier,
         isSimulated: false,
         objetivo,
         modoJuego,
@@ -88,8 +111,8 @@ export async function POST(req: NextRequest) {
     // 🤖 ML V5: Auto-update after each game
     if (revealedPositions.length > 0) {
       const firstPosition = revealedPositions[0];
-      const wasSuccess = !hitBone && cashOutPosition !== undefined && cashOutPosition >= 4;
-      const reward = cashOutPosition ? (cashOutPosition / 21) : 0.5; // Reward proporcional a pollos revelados
+      const wasSuccess = !hitBone;
+      const reward = hitBone ? 0 : safeCashOutPosition / (25 - boneCount);
       
       await updateMLFromGame(firstPosition, wasSuccess, reward);
       console.log(`ML V5 auto-actualizado: Pos ${firstPosition} | ${wasSuccess ? 'EXITO' : 'FALLO'} | Reward: ${reward.toFixed(2)}`);
@@ -103,6 +126,7 @@ export async function POST(req: NextRequest) {
         revealedCount: game.revealedCount,
         hitBone: game.hitBone,
         multiplier: game.multiplier,
+        multiplierDefined,
         isVictory:
           !hitBone && cashOutPosition !== undefined && cashOutPosition >= 4,
       },
@@ -115,6 +139,11 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+function isValidPositionList(value: unknown): value is number[] {
+  return Array.isArray(value) &&
+    value.every((position) => Number.isInteger(position) && position >= 1 && position <= 25);
 }
 
 async function updatePositionStats(bonePositions: number[], isSimulated: boolean = false) {

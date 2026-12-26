@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { MULTIPLICADORES_4_HUESOS } from '@/lib/multipliers';
-
-// Usar multiplicadores centralizados desde multipliers.ts (coherentes con frontend)
-const MULTIPLIERS = MULTIPLICADORES_4_HUESOS;
+import { obtenerTablaMultiplicadores } from '@/lib/multipliers';
 
 // POST /api/chicken/game - Create a new game
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { boneCount = 3, isSimulated = false, objetivo = 0, modoJuego = 'preparacion', streakStateId = 'default' } = body;
+    const { boneCount = 3, objetivo = 0, modoJuego = 'preparacion', streakStateId = 'default' } = body;
 
     // Validate bone count
     if (![2, 3, 4].includes(boneCount)) {
@@ -28,7 +25,7 @@ export async function POST(req: NextRequest) {
     const game = await db.chickenGame.create({
       data: {
         boneCount,
-        isSimulated,
+        isSimulated: true,
         revealedCount: 0,
         hitBone: false,
         cashOutPosition: 0,
@@ -108,7 +105,7 @@ export async function GET(req: NextRequest) {
         revealed: p.revealed,
         revealOrder: p.revealOrder,
       })),
-      multipliers: MULTIPLIERS,
+      multipliers: obtenerTablaMultiplicadores(game.boneCount) ?? null,
     });
   } catch (error) {
     console.error('Error getting game:', error);

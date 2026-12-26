@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { MULTIPLICADORES_4_HUESOS } from '@/lib/multipliers';
+import { obtenerTablaMultiplicadores } from '@/lib/multipliers';
 
 export type CellState = 'hidden' | 'chicken' | 'bone' | 'suggested';
 
@@ -42,8 +42,6 @@ export interface GameState {
   objetivoRentable: 2 | 3;
 }
 
-const MULTIPLIERS = MULTIPLICADORES_4_HUESOS;
-
 export function useChickenGame() {
   const [cells, setCells] = useState<CellState[][]>(
     Array(5).fill(null).map(() => Array(5).fill('hidden'))
@@ -71,6 +69,7 @@ export function useChickenGame() {
 
   // Config
   const [boneCount, setBoneCount] = useState<number>(4);
+  const MULTIPLIERS: Record<number, number> = obtenerTablaMultiplicadores(boneCount) ?? {};
   const [tipoAsesor, setTipoAsesor] = useState<'original' | 'rentable'>('original');
   const [objetivoRentable, setObjetivoRentable] = useState<2 | 3>(2);
 

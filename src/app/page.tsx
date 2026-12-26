@@ -53,30 +53,10 @@ import {
   TrendingUp as TrendingUpIcon,
   AlertTriangle,
 } from 'lucide-react';
-
-const MULTIPLIERS = {
-  1: 1.17,
-  2: 1.41,
-  3: 1.71,
-  4: 2.09,
-  5: 2.58,
-  6: 3.23,
-  7: 4.09,
-  8: 5.26,
-  9: 6.88,
-  10: 9.17,
-  11: 12.50,
-  12: 17.50,
-  13: 25.00,
-  14: 37.50,
-  15: 58.33,
-  16: 100.00,
-  17: 183.33,
-  18: 366.67,
-  19: 825.00,
-  20: 2062.50,
-  21: 6187.50,
-} as const;
+import {
+  calcularRetornoEsperado,
+  obtenerTablaMultiplicadores,
+} from '@/lib/multipliers';
 
 type CellState = 'hidden' | 'chicken' | 'bone' | 'suggested';
 
@@ -103,6 +83,7 @@ export default function ChickenAIAdvisor() {
   }, []);
 
   const [boneCount, setBoneCount] = useState<number>(4);
+  const MULTIPLIERS: Record<number, number> = obtenerTablaMultiplicadores(boneCount) ?? {};
   const [gameId, setGameId] = useState<string | null>(null);
   
   // Balance y apuesta
@@ -264,68 +245,26 @@ export default function ChickenAIAdvisor() {
     }>;
     cashOutAnalysis: Array<{
       position: number;
-      growthFactor: number;
       successRate: number;
-      expectedReturn: number;
       gamesReached: number;
       gamesWon: number;
-      recommendation: string;
-    }>;
-    bettingStrategy: Array<{
-      consecutiveWins: number;
-      consecutiveLosses: number;
-      recommendedMultiplier: number;
-      explanation: string;
-      riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
     }>;
     profitablePatterns: Array<{
       pattern: string;
       frequency: number;
       successRate: number;
-      expectedGrowth: number;
-      confidence: 'ALTA' | 'MEDIA' | 'BAJA';
+      sampleSizeBand: 'ALTA' | 'MEDIA' | 'BAJA';
     }>;
     optimalStrategy: {
-      targetCashOutPosition: number;
-      expectedReturn: number;
-      baseBetMultiplier: number;
-      conservativeBetMultiplier: number;
-      aggressiveBetMultiplier: number;
-      strategyType: string;
       explanation: string;
-      dailyGoal: string;
     };
     riskManagement: {
       maxConsecutiveLosses: number;
       maxConsecutiveWins: number;
-      recommendedMaxBet: number;
-      recommendedMinBet: number;
-      emergencyStopThreshold: number;
     };
   }
   const [advancedAnalysis, setAdvancedAnalysis] = useState<AdvancedAnalysis | null>(null);
   const [isFetchingAdvancedAnalysis, setIsFetchingAdvancedAnalysis] = useState(false);
-
-  // Betting Strategy state
-  interface BettingStrategy {
-    streak: {
-      currentWins: number;
-      currentLosses: number;
-      last5Games: { wins: number; losses: number };
-      last10Games: { wins: number; losses: number };
-    };
-    betting: {
-      multiplier: number;
-      riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'EMERGENCY';
-      explanation: string;
-      action: string;
-      recommendedBet: number;
-      minBet: number;
-      maxBet: number;
-    };
-    positions: any;
-  }
-  const [bettingStrategy, setBettingStrategy] = useState<BettingStrategy | null>(null);
 
   // Initialize
   useEffect(() => {
@@ -940,43 +879,6 @@ export default function ChickenAIAdvisor() {
       console.error('❌ Error al registrar ganancia:', error);
     }
 
-    // Save game with cashOutPosition = totalChickens (victory)
-    console.log('📊 Guardando partida como victoria:', {
-      revealedCount: totalChickens,
-      cashOutPosition: totalChickens,
-      hitBone: false,
-      multiplier: currentMultiplierValue,
-    });
-
-    try {
-      const response = await fetch('/api/chicken/result', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          boneCount,
-          revealedPositions: [...revealedChickens, ...revealedBones],
-          bonePositions: [],
-          cashOutPosition: totalChickens, // Guardar con el número de pollos descubiertos
-          hitBone: false,
-        }),
-      });
-
-      const result = await response.json();
-      console.log('✅ Partida guardada correctamente:', {
-        gameId: result.gameId,
-        revealedCount: totalChickens,
-        cashOutPosition: totalChickens,
-        hitBone: false,
-        isVictory: result.analysis?.isVictory,
-      });
-
-      if (result.success) {
-        console.log(`✅ Victoria! Retiro exitoso con ${totalChickens} pollos (${currentMultiplierValue.toFixed(2)}x)`);
-      }
-    } catch (error) {
-      console.error('❌ Error guardando partida:', error);
-    }
-
     // Guardar valores para el mensaje
     (window as any).lastWithdrawStats = {
       chickens: chickensAtWithdraw,
@@ -989,11 +891,16 @@ export default function ChickenAIAdvisor() {
   };
 
   const handleBoneRequestSubmit = async () => {
-    // Parse the input
-    const boneArray = realBonePositionsInput
-      .split(',')
-      .map(s => parseInt(s.trim()))
-      .filter(n => !isNaN(n) && n >= 1 && n <= 25);
+    const boneTokens = realBonePositionsInput.split(',').map((value) => value.trim());
+    if (boneTokens.some((value) => !/^\d+$/.test(value))) {
+      alert('Ingresa solo números enteros separados por comas.');
+      return;
+    }
+    const boneArray = boneTokens.map(Number);
+    if (boneArray.some((position) => position < 1 || position > 25)) {
+      alert('Cada posición de hueso debe ser un entero entre 1 y 25.');
+      return;
+    }
 
     console.log('📝 ===== VALIDANDO POSICIONES DE HUESOS =====');
     console.log('Input del usuario:', realBonePositionsInput);
@@ -1042,19 +949,7 @@ export default function ChickenAIAdvisor() {
 
     console.log('✅ Validación exitosa. Guardando posiciones...');
 
-    // Mark all entered bones on the board
-    const newCells = cells.map((r) => [...r]);
-    
-    boneArray.forEach((bonePos) => {
-      const row = Math.floor((bonePos - 1) / 5);
-      const col = (bonePos - 1) % 5;
-      newCells[row][col] = 'bone';
-    });
-
-    setCells(newCells);
-
     const newBones = [...revealedBones, ...boneArray];
-    setRevealedBones(newBones);
 
     console.log('💾 Huesos totales guardados:', newBones);
     console.log('📊 Total de huesos:', newBones.length, '/', boneCount);
@@ -1090,8 +985,21 @@ export default function ChickenAIAdvisor() {
       console.log('Mensaje:', analisisSugerencia.mensaje);
     }
 
-    // Submit complete game to database
-    await submitCompleteGame(newBones, gameEndedBy === 'withdraw', analisisSugerencia);
+    try {
+      await submitCompleteGame(newBones, gameEndedBy === 'withdraw', analisisSugerencia);
+    } catch {
+      alert('No se pudo guardar la partida completa. Revisa los huesos ingresados e inténtalo de nuevo.');
+      return;
+    }
+
+    const newCells = cells.map((row) => [...row]);
+    newBones.forEach((bonePos) => {
+      const row = Math.floor((bonePos - 1) / 5);
+      const col = (bonePos - 1) % 5;
+      newCells[row][col] = 'bone';
+    });
+    setCells(newCells);
+    setRevealedBones(newBones);
 
     // Refresh all statistics and strategies
     console.log('🔄 Actualizando estadísticas y estrategias...');
@@ -1159,7 +1067,7 @@ export default function ChickenAIAdvisor() {
       console.log('Tipo:', isWithdraw ? 'VICTORIA (Retiro)' : 'DERROTA (Hueso)');
       console.log('Pollos descubiertos:', chickenPositions);
       console.log('Posiciones de huesos:', bonePositions);
-      console.log('Total revelado:', chickenPositions.length + bonePositions.length);
+      console.log('Total revelado:', chickenPositions.length + revealedBones.length);
       
       if (analisisSugerencia) {
         console.log('📊 Análisis de sugerencia:', analisisSugerencia);
@@ -1170,22 +1078,24 @@ export default function ChickenAIAdvisor() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           boneCount,
-          revealedPositions: [...chickenPositions, ...bonePositions], // TODAS las posiciones reveladas
-          chickenPositions: chickenPositions, // Posiciones de POLLOS
-          bonePositions: bonePositions, // Posiciones de HUESOS
+          revealedPositions: [...chickenPositions, ...revealedBones],
+          bonePositions,
           cashOutPosition: isWithdraw ? totalChickens : null,
           hitBone: !isWithdraw,
           analisisSugerencia: analisisSugerencia, // NUEVO: Análisis de sugerencia no usada
         }),
       });
-      
+
       const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || `HTTP ${response.status}`);
+      }
       
       console.log('✅ Partida guardada correctamente:', {
         gameId: result.gameId,
         pollosDescubiertos: chickenPositions.length,
         huesosReales: bonePositions.length,
-        totalRevelado: chickenPositions.length + bonePositions.length,
+        totalRevelado: chickenPositions.length + revealedBones.length,
         esVictoria: isWithdraw,
         cashOutPosition: isWithdraw ? totalChickens : null,
       });
@@ -1193,6 +1103,7 @@ export default function ChickenAIAdvisor() {
       
     } catch (error) {
       console.error('❌ Error guardando partida completa:', error);
+      throw error;
     }
   };
 
@@ -1241,7 +1152,7 @@ export default function ChickenAIAdvisor() {
       if (result.detailedStatsByPositions) {
         const detailedStats = result.detailedStatsByPositions
           .map((stat: any) => 
-            `• ${stat.positions} posiciones: ${stat.reached} alcanzadas, ${stat.victories} victorias (${stat.winRate}%)`
+            `• ${stat.positions} posiciones: ${stat.reached} intentos alcanzaron el límite, ${stat.victories} sin tocar hueso (${stat.winRate}%)`
           )
           .join('\n');
         
@@ -1249,8 +1160,8 @@ export default function ChickenAIAdvisor() {
           `✅ Simulación completada con objetivo de ${result.targetPositions} posiciones\n\n` +
           `📊 Resultados:\n` +
           `• Juegos procesados: ${result.gamesProcessed}\n` +
-          `• Victorias: ${result.summary.victories} (${result.summary.winRate}%)\n` +
-          `• Derrotas: ${result.summary.defeats}\n` +
+          `• Objetivo alcanzado sin tocar hueso: ${result.summary.victories} (${result.summary.winRate}%)\n` +
+          `• Simulaciones que tocaron hueso: ${result.summary.defeats}\n` +
           `• Promedio revelado: ${result.summary.avgRevealedCount}\n\n` +
           `📈 Estadísticas detalladas por posición:\n${detailedStats}\n\n` +
           `${result.analysis.recommendation}`
@@ -1368,13 +1279,13 @@ export default function ChickenAIAdvisor() {
         `  • Overlap: ${trainResult.training.averageOverlap} (${trainResult.training.overlapPercentage})\n\n` +
         `🎮 PASO 2 - Partidas Simuladas:\n` +
         `  • Partidas generadas: ${simulateResult.gamesProcessed}\n` +
-        `  • Victorias: ${simulateResult.summary?.victories || 'N/A'}\n` +
-        `  • Tasa de éxito: ${simulateResult.summary?.winRate || 'N/A'}%\n\n` +
+        `  • Objetivo alcanzado sin hueso en la simulación: ${simulateResult.summary?.victories || 'N/A'}\n` +
+        `  • Tasa de objetivo simulado: ${simulateResult.summary?.winRate || 'N/A'}%\n\n` +
         `🤖 PASO 3 - Asesor ML:\n` +
         `  • Partidas entrenamiento: ${advisorResult.training?.games || 'N/A'}\n` +
         `  • Tasa de éxito: ${advisorResult.training?.tasaExito || 'N/A'}%\n` +
         `  • Posiciones seguras usadas: ${advisorResult.analysis?.porcentajeSeguras || 'N/A'}%\n\n` +
-        `✅ El sistema ahora usa patrones reales de Mystake`;
+        `⚠️ Los resultados simulados y las frecuencias históricas no demuestran capacidad para predecir partidas reales.`;
       
       alert(mensaje);
       
@@ -1553,7 +1464,7 @@ ${result.recomendacion}
               🐔 Asesor de IA para Chicken Game
             </h1>
             <p className="text-gray-600 dark:text-gray-400">
-              Sistema inteligente que sugiere posiciones seguras en el juego Chicken de Mystake
+              Análisis experimental de resultados; no predice casillas ni garantiza ganancias
             </p>
           </div>
           {mounted && (
@@ -1705,9 +1616,9 @@ ${result.recomendacion}
 
                             <div className="space-y-3 mb-4">
                               <div className="flex justify-between items-center p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-                                <span className="text-sm text-gray-600 dark:text-gray-400">Probabilidad:</span>
+                                <span className="text-sm text-gray-600 dark:text-gray-400">Índice interno (no es probabilidad):</span>
                                 <Badge variant="default" className="font-mono text-lg px-3 py-1">
-                                  {Math.round((positionProbabilities[suggestedPosition] || 0.5) * 100)}%
+                                  {Math.round((positionProbabilities[suggestedPosition] || 0.5) * 100)}/100
                                 </Badge>
                               </div>
 
@@ -1729,7 +1640,7 @@ ${result.recomendacion}
                             </Button>
 
                             <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
-                              Haz clic en la posición {suggestedPosition} en Mystake, luego confirma aquí
+                              Esta sugerencia no está validada para apuestas; úsala solo para análisis y simulación.
                             </p>
                           </div>
                         </div>
@@ -1763,7 +1674,7 @@ ${result.recomendacion}
                                     {position}
                                   </div>
                                   <div className="text-[10px] sm:text-xs text-gray-700 dark:text-gray-300">
-                                    {Math.round(probability * 100)}%
+                                    {Math.round(probability * 100)} pts
                                   </div>
                                 </div>
                               )}
@@ -1792,7 +1703,7 @@ ${result.recomendacion}
                 <Card className="p-6 sticky top-4">
                   <div className="flex items-center gap-2 mb-4">
                     <Target className="w-5 h-5 text-orange-500" />
-                    <h2 className="text-xl font-bold">Sugerencia IA</h2>
+                    <h2 className="text-xl font-bold">Sugerencia experimental</h2>
                   </div>
 
                   {suggestedPosition !== null && gameActive ? (
@@ -1809,9 +1720,9 @@ ${result.recomendacion}
 
                         <div className="space-y-2">
                           <div className="flex justify-between items-center">
-                            <span className="text-sm text-gray-600 dark:text-gray-400">Probabilidad:</span>
+                            <span className="text-sm text-gray-600 dark:text-gray-400">Índice interno (no es probabilidad):</span>
                             <Badge variant="default" className="font-mono">
-                              {Math.round((positionProbabilities[suggestedPosition] || 0.5) * 100)}%
+                              {Math.round((positionProbabilities[suggestedPosition] || 0.5) * 100)}/100
                             </Badge>
                           </div>
                           <div className="flex justify-between items-center">
@@ -1877,7 +1788,7 @@ ${result.recomendacion}
                             <div className="p-3 bg-blue-50 dark:bg-blue-900/30 rounded-lg">
                               <div className="flex items-center gap-2 mb-2">
                                 <Snowflake className="w-4 h-4 text-blue-500" />
-                                <span className="font-semibold text-sm">Zonas Frías (Seguras)</span>
+                                <span className="font-semibold text-sm">Zonas con baja frecuencia observada</span>
                               </div>
                               <div className="flex flex-wrap gap-1">
                                 {coldZones.slice(0, 5).map((zone) => (
@@ -1891,150 +1802,6 @@ ${result.recomendacion}
                         </div>
                       )}
 
-                      {/* Betting Strategy Panel - NEW */}
-                      {bettingStrategy && (
-                        <div className="p-4 bg-gradient-to-br from-purple-50 to-indigo-50 dark:from-purple-900/20 dark:to-indigo-900/20 rounded-lg border-2 border-purple-300 dark:border-purple-700">
-                          <div className="flex items-center gap-2 mb-3">
-                            <Wallet className="w-5 h-5 text-purple-600" />
-                            <h3 className="font-bold text-base text-purple-900 dark:text-purple-100">Estrategia de Apuestas</h3>
-                          </div>
-
-                          {/* Streak Info */}
-                          <div className="grid grid-cols-2 gap-2 mb-3">
-                            <div className={`p-2 rounded-lg text-center ${
-                              bettingStrategy.streak.currentWins > 0
-                                ? 'bg-green-100 dark:bg-green-900/30 border border-green-300 dark:border-green-700'
-                                : 'bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-600'
-                            }`}>
-                              <div className="text-xs text-gray-600 dark:text-gray-400">Racha Victorias</div>
-                              <div className="text-2xl font-bold text-green-700 dark:text-green-400">
-                                {bettingStrategy.streak.currentWins}
-                              </div>
-                            </div>
-                            <div className={`p-2 rounded-lg text-center ${
-                              bettingStrategy.streak.currentLosses > 0
-                                ? 'bg-red-100 dark:bg-red-900/30 border border-red-300 dark:border-red-700'
-                                : 'bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-600'
-                            }`}>
-                              <div className="text-xs text-gray-600 dark:text-gray-400">Racha Pérdidas</div>
-                              <div className="text-2xl font-bold text-red-700 dark:text-red-400">
-                                {bettingStrategy.streak.currentLosses}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Last Games Stats */}
-                          <div className="grid grid-cols-2 gap-2 mb-3 text-sm">
-                            <div className="p-2 bg-white dark:bg-gray-800 rounded">
-                              <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Últimos 5 juegos</div>
-                              <div className="font-bold">
-                                <span className="text-green-600">{bettingStrategy.streak.last5Games.wins}V</span> / 
-                                <span className="text-red-600">{bettingStrategy.streak.last5Games.losses}P</span>
-                              </div>
-                            </div>
-                            <div className="p-2 bg-white dark:bg-gray-800 rounded">
-                              <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Últimos 10 juegos</div>
-                              <div className="font-bold">
-                                <span className="text-green-600">{bettingStrategy.streak.last10Games.wins}V</span> / 
-                                <span className="text-red-600">{bettingStrategy.streak.last10Games.losses}P</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Betting Recommendation */}
-                          <div className={`p-3 rounded-lg border-2 ${
-                            bettingStrategy.betting.riskLevel === 'EMERGENCY'
-                              ? 'bg-red-100 dark:bg-red-900/30 border-red-500 dark:border-red-700'
-                              : bettingStrategy.betting.riskLevel === 'HIGH'
-                              ? 'bg-orange-100 dark:bg-orange-900/30 border-orange-400 dark:border-orange-700'
-                              : bettingStrategy.betting.riskLevel === 'MEDIUM'
-                              ? 'bg-yellow-100 dark:bg-yellow-900/30 border-yellow-400 dark:border-yellow-700'
-                              : 'bg-green-100 dark:bg-green-900/30 border-green-400 dark:border-green-700'
-                          }`}>
-                            <div className="flex items-center gap-2 mb-2">
-                              {bettingStrategy.betting.riskLevel === 'EMERGENCY' ? (
-                                <AlertTriangle className="w-5 h-5 text-red-600" />
-                              ) : (
-                                <TrendingUpIcon className={`w-5 h-5 ${
-                                  bettingStrategy.betting.riskLevel === 'HIGH' ? 'text-orange-600' :
-                                  bettingStrategy.betting.riskLevel === 'MEDIUM' ? 'text-yellow-600' :
-                                  'text-green-600'
-                                }`} />
-                              )}
-                              <span className={`font-bold ${
-                                bettingStrategy.betting.riskLevel === 'EMERGENCY' ? 'text-red-700 dark:text-red-400' :
-                                bettingStrategy.betting.riskLevel === 'HIGH' ? 'text-orange-700 dark:text-orange-400' :
-                                bettingStrategy.betting.riskLevel === 'MEDIUM' ? 'text-yellow-700 dark:text-yellow-400' :
-                                'text-green-700 dark:text-green-400'
-                              }`}>
-                                {bettingStrategy.betting.action}
-                              </span>
-                              <Badge variant={
-                                bettingStrategy.betting.riskLevel === 'EMERGENCY' ? 'destructive' :
-                                bettingStrategy.betting.riskLevel === 'HIGH' ? 'default' :
-                                'secondary'
-                              } className="text-xs">
-                                {bettingStrategy.betting.riskLevel}
-                              </Badge>
-                            </div>
-                            <p className="text-sm mb-2">
-                              {bettingStrategy.betting.explanation}
-                            </p>
-                            <div className="flex justify-between items-center">
-                              <span className="text-sm">Multiplicador:</span>
-                              <span className="text-2xl font-bold">
-                                {bettingStrategy.betting.multiplier}x
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Recommended Bet Range */}
-                          {bettingStrategy.betting.riskLevel !== 'EMERGENCY' && (
-                            <div className="p-3 bg-white dark:bg-gray-800 rounded-lg border border-purple-200 dark:border-purple-700">
-                              <div className="text-xs text-gray-600 dark:text-gray-400 mb-2">
-                                Rango de apuesta recomendado (del capital):
-                              </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                <div className="text-center p-2 bg-gray-100 dark:bg-gray-700 rounded">
-                                  <div className="text-xs mb-1">Mínimo</div>
-                                  <div className="font-bold text-blue-600">
-                                    {(bettingStrategy.betting.minBet * 100).toFixed(0)}%
-                                  </div>
-                                </div>
-                                <div className="text-center p-2 bg-gray-100 dark:bg-gray-700 rounded">
-                                  <div className="text-xs mb-1">Máximo</div>
-                                  <div className="font-bold text-purple-600">
-                                    {(bettingStrategy.betting.maxBet * 100).toFixed(0)}%
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Position Strategy */}
-                          {bettingStrategy.positions && (
-                            <div className="p-3 bg-white dark:bg-gray-800 rounded-lg border border-purple-200 dark:border-purple-700">
-                              <div className="text-xs text-gray-600 dark:text-gray-400 mb-2">
-                                Estrategia de Posiciones:
-                              </div>
-                              <div className="text-sm space-y-1">
-                                <div className="flex justify-between">
-                                  <span>Posición objetivo:</span>
-                                  <span className="font-bold text-green-600">
-                                    {bettingStrategy.positions.targetPositions?.optimal || 'N/A'}
-                                  </span>
-                                </div>
-                                <div className="flex justify-between">
-                                  <span>Retorno esperado:</span>
-                                  <span className="font-bold">
-                                    {bettingStrategy.positions.targetPositions?.expectedReturn?.toFixed(2) || 'N/A'}x
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
                     </div>
                   ) : !gameActive ? (
                     <div className="p-6 bg-gray-100 dark:bg-gray-800 rounded-lg text-center">
@@ -2108,12 +1875,12 @@ ${result.recomendacion}
                     <Target className="w-6 h-6 text-purple-600" />
                     <div>
                       <h3 className="text-lg font-bold text-purple-900 dark:text-purple-100">
-                        {tipoAsesor === 'rentable' ? '💰 Asesor Rentable Activo' : '🎯 Asesor Original Activo'}
+                        {tipoAsesor === 'rentable' ? '🧪 Asesor experimental B activo' : '🧪 Asesor experimental A activo'}
                       </h3>
                       <p className="text-sm text-gray-600 dark:text-gray-400">
                         {tipoAsesor === 'rentable' 
-                          ? `Objetivo: ${objetivoRentable} posiciones | Éxito: 75-85% | Exploración: 25%`
-                          : 'Objetivo: 5 posiciones | Éxito: 50-55% | Exploración: 35%'
+                          ? `Objetivo: ${objetivoRentable} posiciones | Las tasas históricas no predicen la próxima partida`
+                          : 'Objetivo: 5 posiciones | Las tasas históricas no predicen la próxima partida'
                         }
                       </p>
                     </div>
@@ -2122,7 +1889,7 @@ ${result.recomendacion}
                     variant={tipoAsesor === 'rentable' ? 'default' : 'secondary'}
                     className={tipoAsesor === 'rentable' ? 'bg-green-600 text-white' : 'bg-blue-600 text-white'}
                   >
-                    {tipoAsesor === 'rentable' ? 'RENTABLE' : 'ORIGINAL'}
+                    EXPERIMENTAL
                   </Badge>
                 </div>
                 
@@ -2130,24 +1897,24 @@ ${result.recomendacion}
                   <div className="p-3 bg-white dark:bg-gray-800 rounded-lg">
                     <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Estrategia</div>
                     <div className="text-sm font-semibold">
-                      {tipoAsesor === 'rentable' ? 'Solo posiciones ultra seguras' : 'Todas las posiciones disponibles'}
+                      {tipoAsesor === 'rentable' ? 'Prioriza según estadísticas del sistema' : 'Explora posiciones disponibles'}
                     </div>
                   </div>
                   
                   <div className="p-3 bg-white dark:bg-gray-800 rounded-lg">
-                    <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Rentabilidad</div>
+                    <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Retorno teórico (4 huesos, azar uniforme, tabla interna)</div>
                     <div className="text-sm font-semibold">
                       {tipoAsesor === 'rentable' 
-                        ? `${objetivoRentable === 2 ? '+41%' : '+71%'} por partida`
-                        : 'Moderada, mayor riesgo'
+                        ? `Retorno teórico neto: ${boneCount === 4 ? `${(calcularRetornoEsperado(objetivoRentable, 4).expectedNetReturn * 100).toFixed(2)}%` : 'no hay tabla verificada para esta combinación de objetivo y huesos'}`
+                        : 'Sin ventaja predictiva demostrada'
                       }
                     </div>
                   </div>
                   
                   <div className="p-3 bg-white dark:bg-gray-800 rounded-lg">
-                    <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Posiciones Seguras</div>
+                    <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Estado de las posiciones</div>
                     <div className="text-sm font-semibold">
-                      {tipoAsesor === 'rentable' ? '10 posiciones (93%+ pollos)' : '25 posiciones (todas)'}
+                      {tipoAsesor === 'rentable' ? 'Índice interno; no son casillas seguras' : 'Sin posiciones seguras verificadas'}
                     </div>
                   </div>
                 </div>
@@ -2157,10 +1924,10 @@ ${result.recomendacion}
               <Card className="p-6">
                 <div className="flex items-center gap-2 mb-4">
                   <CheckCircle2 className="w-5 h-5 text-green-500" />
-                  <h2 className="text-xl font-bold">🎯 Top 10 Posiciones MÁS SEGURAS</h2>
+                  <h2 className="text-xl font-bold">🎯 10 posiciones con mayor índice del sistema</h2>
                 </div>
                 <div className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                  Estas posiciones tienen la menor probabilidad de ser huesos
+                  Índice interno basado en datos almacenados; no es una probabilidad ni predice la siguiente partida.
                 </div>
                 
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -2189,7 +1956,7 @@ ${result.recomendacion}
                             {Math.round(item.winRate * 100)}%
                           </div>
                           <div className="text-xs text-gray-600 dark:text-gray-400">
-                            Seguridad
+                            Índice
                           </div>
                         </div>
                       </div>
@@ -2201,10 +1968,10 @@ ${result.recomendacion}
               <Card className="p-6">
                 <div className="flex items-center gap-2 mb-4">
                   <AlertTriangle className="w-5 h-5 text-red-500" />
-                  <h2 className="text-xl font-bold">⚠️ Top 10 Posiciones MÁS PELIGROSAS</h2>
+                  <h2 className="text-xl font-bold">⚠️ 10 posiciones con menor índice del sistema</h2>
                 </div>
                 <div className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                  EVITA estas posiciones - tienen alta probabilidad de ser huesos
+                  Un índice bajo no implica que estas posiciones tengan menos huesos en la próxima partida.
                 </div>
                 
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -2321,21 +2088,21 @@ ${result.recomendacion}
                   <div>
                     <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 text-blue-600" />
-                      Reglas de Predicción del Sistema
+                      Estadísticas del historial (no predicen)
                     </h3>
                     <div className="space-y-4">
                       {mlPatterns.predictionRules.length === 0 ? (
                         <p className="text-sm text-gray-600 dark:text-gray-400 p-4 bg-gray-100 dark:bg-gray-800 rounded-lg">
-                          No hay suficientes datos para generar reglas de predicción. Juega más partidas o simula algunas partidas para entrenar el modelo.
+                          No hay suficientes partidas guardadas para mostrar frecuencias históricas. Más datos no garantizan predicción.
                         </p>
                       ) : (
                         mlPatterns.predictionRules.map((rule, idx) => (
                           <div key={idx} className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
                             <div className="flex items-start justify-between mb-2">
                               <h4 className="font-semibold text-base">{rule.ruleName}</h4>
-                              {rule.confidence && (
+                              {rule.observedChickenRate !== undefined && (
                                 <Badge variant="default" className="text-xs">
-                                  {rule.confidence}% conf.
+                                  {rule.observedChickenRate}% pollo observado
                                 </Badge>
                               )}
                             </div>
@@ -2367,12 +2134,12 @@ ${result.recomendacion}
                                     <div className="flex gap-3 mt-1 text-xs">
                                       {pattern.nextChicken && (
                                         <span className="text-green-600 dark:text-green-400">
-                                          Siguiente pollo: {pattern.nextChicken}
+                                          Pollo observado después: {pattern.nextChicken}
                                         </span>
                                       )}
                                       {pattern.nextBone && (
                                         <span className="text-red-600 dark:text-red-400">
-                                          Siguiente hueso: {pattern.nextBone}
+                                          Hueso observado después: {pattern.nextBone}
                                         </span>
                                       )}
                                     </div>
@@ -2424,6 +2191,9 @@ ${result.recomendacion}
                         <TrendingUp className="w-4 h-4 text-green-600" />
                         Secuencias Frecuentes
                       </h3>
+                      <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                        Solo muestran secuencias registradas anteriormente; no son recomendaciones para la siguiente partida.
+                      </p>
                       <div className="grid md:grid-cols-2 gap-4">
                         {mlPatterns.frequentSequences.map((seq, idx) => (
                           <div key={idx} className="p-4 bg-green-50 dark:bg-green-900/20 rounded-lg">
@@ -2433,9 +2203,9 @@ ${result.recomendacion}
                                 {seq.occurrences} veces
                               </Badge>
                             </div>
-                            {seq.recommendation && (
+                            {seq.observedNextPosition && (
                               <p className="text-xs text-gray-700 dark:text-gray-300">
-                                Siguiente recomendado: <span className="font-bold text-green-600">{seq.recommendation}</span>
+                                Posición observada después: <span className="font-bold text-green-600">{seq.observedNextPosition}</span>
                               </p>
                             )}
                           </div>
@@ -2452,7 +2222,7 @@ ${result.recomendacion}
                           Cargando análisis de patrones del servidor...
                         </p>
                         <p className="text-xs text-gray-500 mt-2">
-                          El sistema analiza las últimas 200 partidas reales para detectar posiciones donde Mystake coloca huesos frecuentemente.
+                          El sistema resume frecuencias en partidas almacenadas; esto no demuestra que Mystake coloque huesos de forma predecible.
                         </p>
                       </div>
                     ) : (
@@ -2466,19 +2236,16 @@ ${result.recomendacion}
                         <div className="p-4 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
                           <h4 className="font-semibold mb-3 flex items-center gap-2">
                             <Target className="w-4 h-4 text-purple-600" />
-                            Predecibilidad del Servidor
+                            Validación predictiva
                           </h4>
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">
-                                Nivel de Predecibilidad
+                                Estado
                               </p>
-                              <Badge variant={patternAnalysis.analysis.serverBehavior.predictabilityLevel === 'HIGH' ? 'destructive' : 'default'} className="text-sm">
+                              <Badge variant="secondary" className="text-sm">
                                 {patternAnalysis.analysis.serverBehavior.predictabilityLevel}
                               </Badge>
-                              <p className="text-2xl font-bold mt-2">
-                                {patternAnalysis.analysis.serverBehavior.predictabilityScore}%
-                              </p>
                             </div>
                             <div>
                               <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">
@@ -2490,16 +2257,14 @@ ${result.recomendacion}
                             </div>
                           </div>
                           <p className="text-xs text-gray-500 mt-3">
-                            {patternAnalysis.analysis.serverBehavior.isPredictable 
-                              ? 'El servidor muestra patrones predecibles. Las sugerencias se ajustan automáticamente.'
-                              : 'El servidor no muestra patrones claros. Se usan estadísticas normales.'}
+                            Las estadísticas de la muestra son descriptivas; no se ha validado una ventaja predictiva.
                           </p>
                         </div>
 
                         {/* Critical Insights */}
                         {patternAnalysis.analysis.insights && patternAnalysis.analysis.insights.length > 0 && (
                           <div className="space-y-3">
-                            <h4 className="font-semibold mb-3">Alertas Críticas</h4>
+                            <h4 className="font-semibold mb-3">Observaciones de la muestra</h4>
                             {patternAnalysis.analysis.insights.map((insight, idx) => (
                               <div key={idx} className={`p-3 rounded-lg border ${
                                 insight.severity === 'critical' ? 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800' :
@@ -2529,9 +2294,9 @@ ${result.recomendacion}
                         {/* Risky Positions */}
                         {patternAnalysis.positionAnalysis?.riskyPositions && patternAnalysis.positionAnalysis.riskyPositions.length > 0 && (
                           <div className="p-4 bg-red-50 dark:bg-red-900/20 rounded-lg border border border-red-200 dark:border-red-800">
-                            <h4 className="font-semibold mb-3 text-red-700 dark:text-red-400">Posiciones de Alto Riesgo - ¡Evitar!</h4>
+                            <h4 className="font-semibold mb-3 text-red-700 dark:text-red-400">Posiciones observadas como hueso con mayor frecuencia</h4>
                             <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                              Estas posiciones son huesos con alta frecuencia. El asesor las penaliza automáticamente.
+                              Esta frecuencia describe solo los datos almacenados; no identifica posiciones que deban evitarse en la próxima partida.
                             </p>
                             <div className="grid grid-cols-5 gap-2">
                               {patternAnalysis.positionAnalysis.riskyPositions.map((pos, idx) => (
@@ -2541,7 +2306,7 @@ ${result.recomendacion}
                                     Freq: {pos.frequency}
                                   </div>
                                   <div className="text-xs text-gray-500">
-                                    Win: {Math.round(pos.winRate * 100)}%
+                                    Pollo histórico: {Math.round(pos.winRate * 100)}%
                                   </div>
                                 </div>
                               ))}
@@ -2552,16 +2317,16 @@ ${result.recomendacion}
                         {/* Safe Positions */}
                         {patternAnalysis.positionAnalysis?.safePositions && patternAnalysis.positionAnalysis.safePositions.length > 0 && (
                           <div className="p-4 bg-green-50 dark:bg-green-900/20 rounded-lg border border-green-200 dark:border-green-800">
-                            <h4 className="font-semibold mb-3 text-green-700 dark:text-green-400">Posiciones Seguras - ¡Prioridad!</h4>
+                            <h4 className="font-semibold mb-3 text-green-700 dark:text-green-400">Posiciones frecuentes en la muestra</h4>
                             <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                              Estas posiciones tienen alta probabilidad de ser pollo. El asesor las prioriza automáticamente.
+                              Esto resume resultados almacenados; no demuestra que esas posiciones sean más seguras en partidas futuras.
                             </p>
                             <div className="grid grid-cols-5 gap-2">
                               {patternAnalysis.positionAnalysis.safePositions.map((pos, idx) => (
                                 <div key={idx} className="text-center p-2 bg-green-100 dark:bg-green-900/30 rounded">
                                   <div className="text-lg font-bold text-green-700 dark:text-green-400">{pos.position}</div>
                                   <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                                    Segura
+                                    Tasa histórica
                                   </div>
                                   <div className="text-xs font-mono text-gray-500">
                                     {Math.round(pos.winRate * 100)}%
@@ -2577,7 +2342,7 @@ ${result.recomendacion}
                           <div className="p-4 bg-orange-50 dark:bg-orange-900/20 rounded-lg">
                             <h4 className="font-semibold mb-3">Patrones de Huesos que se Repiten</h4>
                             <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                              Detectados en las últimas 50 partidas. Si un patrón se repite, Mystake puede estar usando algoritmos predecibles.
+                              Detectados en las últimas 50 partidas. Una repetición pasada no demuestra que los tableros futuros sean predecibles.
                             </p>
                             <div className="space-y-2">
                               {patternAnalysis.patternAnalysis.repeatingBoneSets.map((pattern, idx) => (
@@ -2621,19 +2386,19 @@ ${result.recomendacion}
                   <Card className="p-6">
                     <div className="flex items-center gap-2 mb-6">
                       <Target className="w-6 h-6 text-blue-600" />
-                      <h2 className="text-2xl font-bold">Estrategia de Juego Optimizada</h2>
+                      <h2 className="text-2xl font-bold">Análisis de resultados históricos</h2>
                     </div>
 
                     <div className="grid md:grid-cols-2 gap-6">
                       <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-                        <h3 className="font-semibold mb-3 text-blue-700 dark:text-blue-400">Probabilidades Generales</h3>
+                        <h3 className="font-semibold mb-3 text-blue-700 dark:text-blue-400">Tasas históricas (no predicen la siguiente partida)</h3>
                         <div className="space-y-2">
                           <div className="flex justify-between">
-                            <span className="text-sm">Probabilidad de Victoria:</span>
+                            <span className="text-sm">Victorias observadas:</span>
                             <span className="font-bold text-lg">{advancedAnalysis.analysis.overallWinProbability}%</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-sm">Probabilidad de Posición Segura:</span>
+                            <span className="text-sm">Casillas seguras observadas:</span>
                             <span className="font-bold text-lg">{advancedAnalysis.analysis.safePositionProbability}%</span>
                           </div>
                           <div className="flex justify-between">
@@ -2643,32 +2408,17 @@ ${result.recomendacion}
                         </div>
                       </div>
 
-                      <div className="p-4 bg-green-50 dark:bg-green-900/20 rounded-lg">
-                        <h3 className="font-semibold mb-3 text-green-700 dark:text-green-400">Estrategia Óptima</h3>
-                        <div className="space-y-2">
-                          <div className="flex justify-between">
-                            <span className="text-sm">Posición Objetivo:</span>
-                            <span className="font-bold text-lg text-green-600">Posición {advancedAnalysis.optimalStrategy.targetCashOutPosition}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-sm">Retorno Esperado:</span>
-                            <span className="font-bold text-lg">{advancedAnalysis.optimalStrategy.expectedReturn}x</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-sm">Tipo de Estrategia:</span>
-                            <Badge variant="default">{advancedAnalysis.optimalStrategy.strategyType}</Badge>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-sm">Meta Diaria:</span>
-                            <span className="font-semibold text-green-600">{advancedAnalysis.optimalStrategy.dailyGoal}</span>
-                          </div>
-                        </div>
+                      <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
+                        <h3 className="font-semibold mb-3 text-yellow-700 dark:text-yellow-400">Ventaja predictiva</h3>
+                        <p className="text-sm text-gray-700 dark:text-gray-300">
+                          No validada. Las rachas y tasas históricas no permiten calcular un objetivo de retiro ni una meta de ganancias.
+                        </p>
                       </div>
                     </div>
 
                     <div className="mt-6 p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
                       <p className="text-sm text-gray-700 dark:text-gray-300">
-                        <strong className="text-yellow-700 dark:text-yellow-400">Explicación:</strong> {advancedAnalysis.optimalStrategy.explanation}
+                        <strong className="text-yellow-700 dark:text-yellow-400">Interpretación:</strong> {advancedAnalysis.optimalStrategy.explanation}
                       </p>
                     </div>
                   </Card>
@@ -2679,38 +2429,27 @@ ${result.recomendacion}
                       <TrendingUp className="w-5 h-5 text-green-600" />
                       <h2 className="text-xl font-bold">Análisis de Retiro por Posición</h2>
                     </div>
+                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                      Frecuencias históricas de partidas almacenadas; no incluyen una tabla de pago verificada y no predicen resultados futuros.
+                    </p>
 
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="border-b">
                             <th className="text-left p-2">Posición</th>
-                            <th className="text-left p-2">Factor de Crecimiento</th>
-                            <th className="text-left p-2">Tasa de Éxito</th>
-                            <th className="text-left p-2">Retorno Esperado</th>
-                            <th className="text-left p-2">Juegos Ganados/Total</th>
-                            <th className="text-left p-2">Recomendación</th>
+                            <th className="text-left p-2">Tasa histórica observada</th>
+                            <th className="text-left p-2">Muestra (partidas)</th>
+                            <th className="text-left p-2">Llegadas seguras observadas</th>
                           </tr>
                         </thead>
                         <tbody>
                           {advancedAnalysis.cashOutAnalysis.map((cashOut, idx) => (
                             <tr key={idx} className="border-b hover:bg-gray-50 dark:hover:bg-gray-800">
                               <td className="p-2 font-bold">{cashOut.position}</td>
-                              <td className="p-2">{cashOut.growthFactor.toFixed(2)}x</td>
                               <td className="p-2">{cashOut.successRate}%</td>
-                              <td className={`p-2 font-bold ${cashOut.expectedReturn > 1 ? 'text-green-600' : cashOut.expectedReturn < 1 ? 'text-red-600' : 'text-yellow-600'}`}>
-                                {cashOut.expectedReturn.toFixed(2)}x
-                              </td>
-                              <td className="p-2">{cashOut.gamesWon}/{cashOut.gamesReached}</td>
-                              <td className="p-2">
-                                <Badge variant={
-                                  cashOut.recommendation === 'EXCELENTE' ? 'default' :
-                                  cashOut.recommendation === 'BUENA' ? 'secondary' :
-                                  cashOut.recommendation === 'EVITAR' ? 'destructive' : 'outline'
-                                }>
-                                  {cashOut.recommendation}
-                                </Badge>
-                              </td>
+                              <td className="p-2">{cashOut.gamesReached}</td>
+                              <td className="p-2">{cashOut.gamesWon}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -2718,66 +2457,15 @@ ${result.recomendacion}
                     </div>
                   </Card>
 
-                  {/* Betting Strategy */}
                   <Card className="p-6">
                     <div className="flex items-center gap-2 mb-6">
                       <Zap className="w-5 h-5 text-yellow-600" />
-                      <h2 className="text-xl font-bold">Estrategia de Apuestas Dinámica</h2>
+                      <h2 className="text-xl font-bold">Tamaño de apuesta</h2>
                     </div>
-
-                    <div className="grid md:grid-cols-2 gap-6">
-                      {/* Win Strategy */}
-                      <div className="p-4 bg-green-50 dark:bg-green-900/20 rounded-lg">
-                        <h3 className="font-semibold mb-3 text-green-700 dark:text-green-400">Tras Victorias Consecutivas</h3>
-                        <div className="space-y-3">
-                          {advancedAnalysis.bettingStrategy
-                            .filter(b => b.consecutiveWins > 0)
-                            .map((strategy, idx) => (
-                              <div key={idx} className="p-3 bg-white dark:bg-gray-800 rounded border">
-                                <div className="flex justify-between items-center mb-2">
-                                  <span className="font-bold">{strategy.consecutiveWins} victoria(s)</span>
-                                  <Badge variant="secondary" className="text-sm">
-                                    {strategy.riskLevel}
-                                  </Badge>
-                                </div>
-                                <div className="text-lg font-bold text-green-600 mb-1">
-                                  {strategy.recommendedMultiplier}x
-                                </div>
-                                <p className="text-xs text-gray-600 dark:text-gray-400">
-                                  {strategy.explanation}
-                                </p>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-
-                      {/* Loss Strategy */}
-                      <div className="p-4 bg-red-50 dark:bg-red-900/20 rounded-lg">
-                        <h3 className="font-semibold mb-3 text-red-700 dark:text-red-400">Tras Pérdidas Consecutivas</h3>
-                        <div className="space-y-3">
-                          {advancedAnalysis.bettingStrategy
-                            .filter(b => b.consecutiveLosses > 0)
-                            .map((strategy, idx) => (
-                              <div key={idx} className="p-3 bg-white dark:bg-gray-800 rounded border">
-                                <div className="flex justify-between items-center mb-2">
-                                  <span className="font-bold">{strategy.consecutiveLosses} pérdida(s)</span>
-                                  <Badge variant={
-                                    strategy.riskLevel === 'HIGH' ? 'destructive' :
-                                    strategy.riskLevel === 'MEDIUM' ? 'default' : 'secondary'
-                                  } className="text-sm">
-                                    {strategy.riskLevel}
-                                  </Badge>
-                                </div>
-                                <div className="text-lg font-bold text-red-600 mb-1">
-                                  {strategy.recommendedMultiplier}x
-                                </div>
-                                <p className="text-xs text-gray-600 dark:text-gray-400">
-                                  {strategy.explanation}
-                                </p>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
+                    <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
+                      <p className="text-sm text-gray-700 dark:text-gray-300">
+                        El análisis no recomienda aumentar, reducir ni recuperar apuestas según rachas. Los resultados pasados no cambian las probabilidades del siguiente tablero.
+                      </p>
                     </div>
                   </Card>
 
@@ -2841,7 +2529,7 @@ ${result.recomendacion}
                                 <span className="font-bold text-purple-700 dark:text-purple-400">{trans.position}</span>
                               </div>
                               <div>
-                                <div className="font-bold">Probabilidad de hueso: {trans.boneProbability}%</div>
+                                <div className="font-bold">Frecuencia histórica de hueso: {trans.boneProbability}%</div>
                                 <div className="text-xs text-gray-500">
                                   Total transiciones: {trans.total}
                                 </div>
@@ -2870,7 +2558,7 @@ ${result.recomendacion}
                       <h2 className="text-xl font-bold">Gestión de Riesgos</h2>
                     </div>
 
-                    <div className="grid md:grid-cols-4 gap-4">
+                    <div className="grid md:grid-cols-2 gap-4">
                       <div className="p-4 bg-orange-50 dark:bg-orange-900/20 rounded-lg text-center">
                         <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Máx Pérdidas Consecutivas</div>
                         <div className="text-3xl font-bold text-red-600">
@@ -2883,28 +2571,13 @@ ${result.recomendacion}
                           {advancedAnalysis.riskManagement.maxConsecutiveWins}
                         </div>
                       </div>
-                      <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-center">
-                        <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Apuesta Máxima</div>
-                        <div className="text-3xl font-bold text-blue-600">
-                          {advancedAnalysis.riskManagement.recommendedMaxBet * 100}%
-                        </div>
-                      </div>
-                      <div className="p-4 bg-purple-50 dark:bg-purple-900/20 rounded-lg text-center">
-                        <div className="text-xs text-gray-600 dark:text-gray-400 mb-1">Stop de Emergencia</div>
-                        <div className="text-3xl font-bold text-purple-600">
-                          {advancedAnalysis.riskManagement.emergencyStopThreshold}
-                        </div>
-                      </div>
                     </div>
 
                     <div className="mt-6 p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
-                      <h4 className="font-semibold mb-2">Recomendaciones de Gestión de Capital</h4>
-                      <ul className="text-sm space-y-1 text-gray-700 dark:text-gray-300">
-                        <li>• Apuesta mínima: {(advancedAnalysis.riskManagement.recommendedMinBet * 100).toFixed(0)}% del capital</li>
-                        <li>• Apuesta máxima: {(advancedAnalysis.riskManagement.recommendedMaxBet * 100).toFixed(0)}% del capital</li>
-                        <li>• Detenerse después de {advancedAnalysis.riskManagement.emergencyStopThreshold} pérdidas consecutivas</li>
-                        <li>• Aumentar apuesta gradualmente tras victorias, reducir tras pérdidas</li>
-                      </ul>
+                      <h4 className="font-semibold mb-2">Aviso sobre apuestas</h4>
+                      <p className="text-sm text-gray-700 dark:text-gray-300">
+                        El análisis no determina un tamaño de apuesta seguro ni una estrategia rentable. Úsalo solo en simulación; no persigas pérdidas.
+                      </p>
                     </div>
                   </Card>
 
@@ -2912,23 +2585,23 @@ ${result.recomendacion}
                   <Card className="p-6">
                     <div className="flex items-center gap-2 mb-6">
                       <Crown className="w-5 h-5 text-yellow-600" />
-                      <h2 className="text-xl font-bold">Patrones más Rentables</h2>
+                      <h2 className="text-xl font-bold">Patrones históricos (no predictivos)</h2>
                     </div>
 
                     <div className="grid md:grid-cols-3 gap-4">
                       {advancedAnalysis.profitablePatterns.map((pattern, idx) => (
                         <div key={idx} className={`p-4 rounded-lg border ${
-                          pattern.confidence === 'ALTA' ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' :
-                          pattern.confidence === 'MEDIA' ? 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800' :
+                          pattern.sampleSizeBand === 'ALTA' ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' :
+                          pattern.sampleSizeBand === 'MEDIA' ? 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800' :
                           'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700'
                         }`}>
                           <div className="flex justify-between items-start mb-2">
                             <h3 className="font-bold text-lg">{pattern.pattern}</h3>
                             <Badge variant={
-                              pattern.confidence === 'ALTA' ? 'default' :
-                              pattern.confidence === 'MEDIA' ? 'secondary' : 'outline'
+                              pattern.sampleSizeBand === 'ALTA' ? 'default' :
+                              pattern.sampleSizeBand === 'MEDIA' ? 'secondary' : 'outline'
                             }>
-                              {pattern.confidence}
+                              Muestra {pattern.sampleSizeBand.toLowerCase()}
                             </Badge>
                           </div>
                           <div className="space-y-1 text-sm">
@@ -2937,12 +2610,8 @@ ${result.recomendacion}
                               <span className="font-semibold">{pattern.frequency} partidas</span>
                             </div>
                             <div className="flex justify-between">
-                              <span className="text-gray-600 dark:text-gray-400">Tasa de Éxito:</span>
+                              <span className="text-gray-600 dark:text-gray-400">Tasa histórica observada:</span>
                               <span className="font-semibold">{pattern.successRate}%</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-gray-600 dark:text-gray-400">Crecimiento Esperado:</span>
-                              <span className="font-bold text-green-600">{pattern.expectedGrowth}x</span>
                             </div>
                           </div>
                         </div>
@@ -3043,7 +2712,7 @@ ${result.recomendacion}
                       <div className="space-y-1 text-xs text-gray-700 dark:text-gray-300">
                         <div>• Frecuencias REALES de huesos por posición</div>
                         <div>• Rotación realista: 4.68% overlap</div>
-                        <div>• Posiciones seguras: 19, 13, 7, 18, 11, 10, 6, 25, 22, 1</div>
+                        <div>• Posiciones de alta frecuencia en la muestra (no predicciones)</div>
                         <div>• Comportamiento de retiro: 45% en 5 pollos</div>
                         <div>• Basado en 300 partidas reales de Mystake</div>
                       </div>
@@ -3212,7 +2881,7 @@ ${result.recomendacion}
                   <ul className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
                     <li>• Selecciona el número de huesos (2, 3 o 4)</li>
                     <li>• Haz clic en "Comenzar Asesoría"</li>
-                    <li>• La IA calculará probabilidades basadas en datos históricos</li>
+                    <li>• El sistema consulta estadísticas históricas, que no permiten conocer el resultado aleatorio siguiente</li>
                   </ul>
                 </div>
 
@@ -3222,9 +2891,9 @@ ${result.recomendacion}
                     2. Ver Sugerencia
                   </h3>
                   <ul className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
-                    <li>• La IA sugiere UNA posición con alta probabilidad de ser pollo</li>
-                    <li>• Ve a Mystake y haz clic en esa posición</li>
-                    <li>• El sistema analiza: zonas calientes/frías, patrones, win rates</li>
+                    <li>• El sistema puede mostrar una sugerencia experimental, no una predicción fiable</li>
+                    <li>• No uses la sugerencia como garantía para apostar</li>
+                    <li>• Las zonas y tasas reflejan datos históricos y pueden ser ruido aleatorio</li>
                   </ul>
                 </div>
 
@@ -3258,9 +2927,9 @@ ${result.recomendacion}
                     Importante
                   </h3>
                   <ul className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
-                    <li>• El sistema aprende con cada confirmación</li>
-                    <li>• Más datos = mejores predicciones</li>
-                    <li>• Las probabilidades se actualizan en tiempo real</li>
+                    <li>• El sistema registra cada confirmación para análisis retrospectivo</li>
+                    <li>• Más datos no garantizan mejores predicciones si las partidas son independientes</li>
+                    <li>• Ningún análisis de este repositorio garantiza ganancias</li>
                   </ul>
                 </div>
               </div>
@@ -3341,14 +3010,14 @@ ${result.recomendacion}
                       <SelectContent>
                         <SelectItem value="original">
                           <div className="flex flex-col items-start">
-                            <span className="font-semibold">🎯 Asesor Original</span>
-                            <span className="text-xs text-gray-500">5 pos | 50-55% éxito</span>
+                            <span className="font-semibold">🧪 Asesor Experimental A</span>
+                            <span className="text-xs text-gray-500">Objetivo configurable; sin ventaja validada</span>
                           </div>
                         </SelectItem>
                         <SelectItem value="rentable">
                           <div className="flex flex-col items-start">
-                            <span className="font-semibold">💰 Asesor Rentable</span>
-                            <span className="text-xs text-gray-500">2-3 pos | 75-85% éxito</span>
+                            <span className="font-semibold">🧪 Asesor Experimental B</span>
+                            <span className="text-xs text-gray-500">2-3 posiciones; sin ventaja validada</span>
                           </div>
                         </SelectItem>
                       </SelectContent>
@@ -3367,10 +3036,10 @@ ${result.recomendacion}
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="2">
-                              <span className="text-sm">2 Pos (1.41x | +41%)</span>
+                              <span className="text-sm">2 Pos (pago bruto 1.41x si aciertas)</span>
                             </SelectItem>
                             <SelectItem value="3">
-                              <span className="text-sm">3 Pos (1.71x | +71%)</span>
+                              <span className="text-sm">3 Pos (pago bruto 1.71x si aciertas)</span>
                             </SelectItem>
                           </SelectContent>
                         </Select>
@@ -3385,22 +3054,22 @@ ${result.recomendacion}
                         <p className="font-semibold text-blue-700 dark:text-blue-300 mb-2">Asesor Original:</p>
                         <ul className="space-y-1 text-gray-700 dark:text-gray-300">
                           <li>• Objetivo: 5 posiciones</li>
-                          <li>• Éxito: 50-55%</li>
-                          <li>• Exploración: 35%</li>
-                          <li>• Mult: 2.58x (+158%)</li>
+                          <li>• Probabilidad de éxito no validada</li>
+                          <li>• El resultado depende del azar del juego</li>
+                          <li>• Multiplicador mostrado: pago bruto, no ganancia garantizada</li>
                         </ul>
                       </div>
                     )}
                     
                     {tipoAsesor === 'rentable' && (
                       <div className="p-3 bg-green-50 dark:bg-green-900/20 rounded-lg text-xs h-full">
-                        <p className="font-semibold text-green-700 dark:text-green-300 mb-2">Asesor Rentable:</p>
+                        <p className="font-semibold text-green-700 dark:text-green-300 mb-2">Asesor experimental:</p>
                         <ul className="space-y-1 text-gray-700 dark:text-gray-300">
                           <li>• Objetivo: {objetivoRentable} posiciones</li>
-                          <li>• Éxito: 75-85%</li>
-                          <li>• Exploración: 25%</li>
-                          <li>• Solo pos. seguras (93%+)</li>
-                          <li>• Mult: {objetivoRentable === 2 ? '1.41x (+41%)' : '1.71x (+71%)'}</li>
+                          <li>• Probabilidad de éxito no validada</li>
+                          <li>• No hay posiciones seguras verificadas</li>
+                          <li>• Pago bruto interno: {objetivoRentable === 2 ? '1.41x' : '1.71x'} si aciertas</li>
+                          <li>• Retorno teórico neto con 4 huesos (tabla del repo, no verificada en Mystake): {(calcularRetornoEsperado(objetivoRentable, 4).expectedNetReturn * 100).toFixed(2)}% por unidad apostada</li>
                         </ul>
                       </div>
                     )}

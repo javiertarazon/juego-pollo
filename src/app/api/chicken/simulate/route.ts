@@ -2,10 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { join } from 'path';
 import { existsSync, readFileSync } from 'fs';
-import { MULTIPLICADORES_4_HUESOS } from '@/lib/multipliers';
-
-// Usar multiplicadores centralizados desde multipliers.ts (coherentes con frontend)
-const MULTIPLIERS = MULTIPLICADORES_4_HUESOS;
+import { obtenerTablaMultiplicadores } from '@/lib/multipliers';
 
 // Tipos de comportamiento del jugador simulado
 type BehaviorType = 'conservador' | 'rentable' | 'agresivo';
@@ -268,6 +265,7 @@ export async function POST(req: NextRequest) {
         error: 'Invalid boneCount: must be integer between 2 and 4' 
       }, { status: 400 });
     }
+    const multiplierTable = obtenerTablaMultiplicadores(boneCount);
 
     if (!Number.isInteger(targetPositions) || targetPositions < 3 || targetPositions > 15) {
       return NextResponse.json({ 
@@ -369,7 +367,7 @@ export async function POST(req: NextRequest) {
           hitBone,
           cashOutPosition: safeCashOutPosition,
           multiplier: safeCashOutPosition > 0
-            ? MULTIPLIERS[safeCashOutPosition as keyof typeof MULTIPLIERS] || 1
+            ? multiplierTable?.[safeCashOutPosition] || 0
             : 0,
           isSimulated: true,
           objetivo: targetPositions,
@@ -412,6 +410,7 @@ export async function POST(req: NextRequest) {
       success: true,
       gamesProcessed: count,
       boneCount,
+      multiplierTableAvailable: multiplierTable !== undefined,
       targetPositions,
       realisticEngine: {
         active: useRealisticPatterns,
@@ -440,12 +439,8 @@ export async function POST(req: NextRequest) {
       detailedStatsByPositions: detailedStatsArray,
       results: results.slice(0, 10), // Mostrar solo primeros 10
       analysis: {
-        message: `Con objetivo de ${targetPositions} posiciones: ${victories}/${count} victorias (${winRate}%)`,
-        recommendation: winRate >= 50 
-          ? `✅ Objetivo de ${targetPositions} posiciones es alcanzable con patrones entrenados`
-          : winRate >= 30
-          ? `⚠️ Objetivo de ${targetPositions} posiciones es desafiante`
-          : `❌ Objetivo de ${targetPositions} posiciones es muy difícil`
+        message: `Objetivo de ${targetPositions} posiciones alcanzado sin tocar hueso en ${victories}/${count} simulaciones (${winRate}%)`,
+        recommendation: 'Resultado simulado por la heurística interna; no demuestra capacidad para anticipar tableros reales ni rentabilidad.',
       }
     };
 

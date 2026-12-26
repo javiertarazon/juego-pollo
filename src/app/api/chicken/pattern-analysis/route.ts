@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
       .sort((a, b) => b.streakLength - a.streakLength)
       .slice(0, 10);
 
-    // Calculate predictive insights
+    // Summarize historical observations without treating them as predictions.
     const insights = [];
 
     if (riskyPositions.length > 0) {
@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
       insights.push({
         type: 'HIGH_RISK_POSITION',
         severity: 'critical',
-        message: `Posición ${topRisk.position} es hueso en ${Math.round((topRisk.frequency / recentGames.length) * 100)}% de las partidas`,
+        message: `La posición ${topRisk.position} apareció como hueso en ${Math.round((topRisk.frequency / recentGames.length) * 100)}% de la muestra`,
         data: { position: topRisk.position, frequency: topRisk.frequency, winRate: topRisk.winRate },
       });
     }
@@ -157,7 +157,7 @@ export async function POST(req: NextRequest) {
       insights.push({
         type: 'REPEATING_PATTERN',
         severity: 'high',
-        message: `El patrón de huesos ${topRepeat.boneSet} se repite ${topRepeat.count} veces en las últimas 50 partidas`,
+        message: `El patrón de huesos ${topRepeat.boneSet} apareció ${topRepeat.count} veces en las últimas 50 partidas`,
         data: { boneSet: topRepeat.boneSet, count: topRepeat.count },
       });
     }
@@ -167,19 +167,16 @@ export async function POST(req: NextRequest) {
       insights.push({
         type: 'SAFE_POSITION',
         severity: 'info',
-        message: `Posición ${topSafe.position} tiene ${Math.round(topSafe.winRate * 100)}% de probabilidad de ser pollo`,
+        message: `La posición ${topSafe.position} apareció como pollo en ${Math.round(topSafe.winRate * 100)}% de la muestra`,
         data: { position: topSafe.position, winRate: topSafe.winRate },
       });
     }
 
-    // Analyze server predictability
-    const predictabilityScore = riskyPositions.length > 0 
-      ? Math.min(100, (riskyPositions[0].frequency / recentGames.length) * 100)
-      : 0;
-
     const serverBehavior = {
-      isPredictable: predictabilityScore > 25,
-      predictabilityLevel: predictabilityScore > 50 ? 'HIGH' : predictabilityScore > 25 ? 'MEDIUM' : 'LOW',
+      isPredictable: false,
+      predictabilityLevel: 'NOT_VALIDATED',
+      predictabilityScore: 0,
+      interpretation: 'Las frecuencias históricas son descriptivas; no se ha demostrado capacidad para predecir partidas futuras.',
       topRiskyPositions: riskyPositions.slice(0, 5),
       topSafePositions: safePositions.slice(0, 5),
       repeatingPatterns: repeatingBoneSets,

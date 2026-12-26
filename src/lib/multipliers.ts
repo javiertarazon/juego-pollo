@@ -32,6 +32,41 @@ export const MULTIPLICADORES_4_HUESOS: Record<number, number> = {
   21: 6187.50  // 21 posiciones descubiertas (máximo posible con 4 huesos)
 };
 
+export const MULTIPLICADORES_3_HUESOS: Record<number, number> = {
+  4: 1.7,
+  5: 1.99,
+  6: 2.34,
+  7: 2.66,
+  8: 3.0,
+  9: 3.4,
+  10: 3.84,
+  11: 4.35,
+  12: 4.96,
+  13: 5.65,
+  14: 6.44,
+  15: 7.35,
+  16: 8.4,
+  17: 9.6,
+  18: 10.96,
+  19: 12.52,
+  20: 14.32,
+  21: 16.37,
+};
+
+export const MULTIPLICADORES_POR_HUESOS = {
+  3: MULTIPLICADORES_3_HUESOS,
+  4: MULTIPLICADORES_4_HUESOS,
+};
+
+export function obtenerTablaMultiplicadores(
+  boneCount: number
+): Record<number, number> | undefined {
+  if (boneCount === 3 || boneCount === 4) {
+    return MULTIPLICADORES_POR_HUESOS[boneCount];
+  }
+  return undefined;
+}
+
 /**
  * Configuración de apuestas
  */
@@ -45,15 +80,61 @@ export const APUESTA_CONFIG = {
  * Calcula el multiplicador para un número de posiciones descubiertas
  */
 export function obtenerMultiplicador(posicionesDescubiertas: number, boneCount: number = 4): number {
-  if (boneCount !== 4) {
-    throw new Error('Solo se soportan multiplicadores para 4 huesos actualmente');
+  if (boneCount !== 3 && boneCount !== 4) {
+    throw new Error('Solo hay tablas de multiplicadores disponibles para 3 y 4 huesos');
   }
-  
-  if (posicionesDescubiertas < 1 || posicionesDescubiertas > 21) {
-    throw new Error('Número de posiciones descubiertas fuera de rango (1-21)');
+
+  const multiplier = obtenerTablaMultiplicadores(boneCount)?.[posicionesDescubiertas];
+  if (multiplier === undefined) {
+    throw new Error('No hay multiplicador definido para esa cantidad de posiciones');
   }
-  
-  return MULTIPLICADORES_4_HUESOS[posicionesDescubiertas];
+
+  return multiplier;
+}
+
+export function calcularProbabilidadSecuenciaSinHuesos(
+  posicionesDescubiertas: number,
+  boneCount: number = 4,
+  boardSize: number = 25
+): number {
+  if (
+    !Number.isInteger(posicionesDescubiertas) ||
+    !Number.isInteger(boneCount) ||
+    !Number.isInteger(boardSize) ||
+    boardSize < 1 ||
+    boneCount < 0 ||
+    boneCount >= boardSize ||
+    posicionesDescubiertas < 0 ||
+    posicionesDescubiertas > boardSize
+  ) {
+    throw new Error('Parámetros inválidos para calcular la probabilidad');
+  }
+
+  if (posicionesDescubiertas > boardSize - boneCount) return 0;
+
+  let probability = 1;
+  for (let i = 0; i < posicionesDescubiertas; i++) {
+    probability *= (boardSize - boneCount - i) / (boardSize - i);
+  }
+  return probability;
+}
+
+export function calcularRetornoEsperado(
+  posicionesDescubiertas: number,
+  boneCount: number = 4
+): { winProbability: number; expectedGrossReturn: number; expectedNetReturn: number } {
+  const multiplier = obtenerMultiplicador(posicionesDescubiertas, boneCount);
+  const winProbability = calcularProbabilidadSecuenciaSinHuesos(
+    posicionesDescubiertas,
+    boneCount
+  );
+  const expectedGrossReturn = winProbability * multiplier;
+
+  return {
+    winProbability,
+    expectedGrossReturn,
+    expectedNetReturn: expectedGrossReturn - 1,
+  };
 }
 
 /**

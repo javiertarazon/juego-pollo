@@ -40,13 +40,13 @@ export async function GET(req: NextRequest) {
         sequence: p.pattern,
         occurrences: p.frequency,
         positions: p.pattern.split(',').map(Number),
-        recommendation: p.nextChicken ? p.nextChicken.split(',')[0] : null,
+        observedNextPosition: p.nextChicken ? p.nextChicken.split(',')[0] : null,
       }));
 
     // Generate prediction rules based on patterns and statistics
     const predictionRules: any[] = [];
 
-    // Rule 1: High win rate positions (win rate > 60%)
+    // Historical position frequencies are descriptive, not predictive.
     const highWinRatePositions = positionStats
       .filter(s => s.winRate > 0.6 && s.totalGames >= 5)
       .sort((a, b) => b.winRate - a.winRate)
@@ -54,11 +54,11 @@ export async function GET(req: NextRequest) {
 
     if (highWinRatePositions.length > 0) {
       predictionRules.push({
-        ruleName: 'Posiciones con Alto Win Rate',
-        description: 'Estas posiciones históricamente tienen más de 60% de probabilidad de ser pollo',
+        ruleName: 'Posiciones con alta frecuencia histórica de pollo',
+        description: 'Estas posiciones tuvieron más de 60% de pollos en los datos almacenados; esto no predice la próxima partida.',
         type: 'HIGH_WIN_RATE',
         positions: highWinRatePositions.map(s => s.position),
-        confidence: Math.round(highWinRatePositions.reduce((sum, s) => sum + s.winRate, 0) / highWinRatePositions.length * 100),
+        observedChickenRate: Math.round(highWinRatePositions.reduce((sum, s) => sum + s.winRate, 0) / highWinRatePositions.length * 100),
       });
     }
 
@@ -70,12 +70,12 @@ export async function GET(req: NextRequest) {
 
     if (lowWinRatePositions.length > 0) {
       predictionRules.push({
-        ruleName: 'Posiciones con Bajo Win Rate (Evitar)',
-        description: 'Estas posiciones históricamente tienen menos de 40% de probabilidad de ser pollo',
+        ruleName: 'Posiciones con baja frecuencia histórica de pollo',
+        description: 'Estas posiciones tuvieron menos de 40% de pollos en los datos almacenados; esto no predice la próxima partida.',
         type: 'LOW_WIN_RATE',
         positions: lowWinRatePositions.map(s => s.position),
         riskLevel: 'HIGH',
-        confidence: Math.round(lowWinRatePositions.reduce((sum, s) => sum + s.winRate, 0) / lowWinRatePositions.length * 100),
+        observedChickenRate: Math.round(lowWinRatePositions.reduce((sum, s) => sum + s.winRate, 0) / lowWinRatePositions.length * 100),
       });
     }
 
@@ -83,8 +83,8 @@ export async function GET(req: NextRequest) {
     const strongPatterns = patterns.filter(p => p.frequency >= 4).slice(0, 3);
     if (strongPatterns.length > 0) {
       predictionRules.push({
-        ruleName: 'Predicciones Basadas en Patrones Recurrentes',
-        description: 'Secuencias que se repiten con frecuencia y sus siguientes posiciones más probables',
+        ruleName: 'Secuencias frecuentes en el historial',
+        description: 'La repetición de una secuencia pasada no demuestra que pueda predecirse el siguiente resultado.',
         type: 'PATTERN_BASED',
         patterns: strongPatterns.map(p => ({
           sequence: p.pattern,
@@ -92,7 +92,6 @@ export async function GET(req: NextRequest) {
           nextChicken: p.nextChicken?.split(',')[0],
           nextBone: p.nextBone?.split(',')[0],
         })),
-        confidence: Math.min(95, 60 + strongPatterns.length * 10),
       });
     }
 
@@ -120,11 +119,10 @@ export async function GET(req: NextRequest) {
       if (hotZonePositions.length > 0) {
         predictionRules.push({
           ruleName: 'Zonas Calientes (Alta Frecuencia de Huesos)',
-          description: 'Posiciones que aparecen como huesos en más del 25% de las partidas recientes',
+          description: 'Posiciones observadas como huesos en más del 25% de la muestra reciente; esto no predice la próxima partida.',
           type: 'HOT_ZONES',
           positions: hotZonePositions.map(z => z.position),
           percentages: hotZonePositions.map(z => Math.round(z.percentage)),
-          recommendation: 'EVITAR',
         });
       }
     }
@@ -147,11 +145,10 @@ export async function GET(req: NextRequest) {
       if (coldZonePositions.length > 0) {
         predictionRules.push({
           ruleName: 'Zonas Frías (Baja Frecuencia de Huesos)',
-          description: 'Posiciones que raramente aparecen como huesos (menos del 5%)',
+          description: 'Posiciones observadas como huesos en menos del 5% de la muestra reciente; esto no predice la próxima partida.',
           type: 'COLD_ZONES',
           positions: coldZonePositions.map(z => z.position),
           percentages: coldZonePositions.map(z => Math.round(z.percentage)),
-          recommendation: 'PRIORIDAD ALTA',
         });
       }
     }
@@ -173,6 +170,7 @@ export async function GET(req: NextRequest) {
       predictionRules,
       totalPatterns: patterns.length,
       totalPositionsAnalyzed: positionStats.length,
+      interpretation: 'Las frecuencias describen partidas guardadas; no demuestran que los resultados futuros sean predecibles.',
     });
   } catch (error) {
     console.error('Error analyzing patterns:', error);

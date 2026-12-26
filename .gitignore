@@ -53,6 +53,7 @@ skills/
 # Python ML models cache
 ml-python/models/
 ml-python/data/
+ml-python/.venv/
 ml-python/__pycache__/
 ml-python/**/__pycache__/
 *.pyc

@@ -1,35 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-// Growth factors for each position
-const GROWTH_FACTORS: Record<number, number> = {
-  1: 1.17,
-  2: 1.41,
-  3: 1.71,
-  4: 2.09,
-  5: 2.58,
-  6: 3.17,
-  7: 3.90,
-  8: 4.79,
-  9: 5.88,
-  10: 7.22,
-  11: 8.87,
-  12: 10.89,
-  13: 13.37,
-  14: 16.42,
-  15: 20.16,
-  16: 24.76,
-  17: 30.41,
-  18: 37.35,
-  19: 45.88,
-  20: 56.32,
-  21: 69.15,
-  22: 84.94,
-  23: 104.34,
-  24: 128.13,
-  25: 157.27,
-};
-
 // Calculate board distance between two positions (5x5 grid)
 function getDistance(pos1: number, pos2: number): number {
   const row1 = Math.floor((pos1 - 1) / 5);
@@ -251,15 +222,12 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    // Calculate optimal cash-out positions based on historical data
+    // Report historical outcomes only; this does not select a cash-out strategy.
     const cashOutAnalysis: Array<{
       position: number;
-      growthFactor: number;
       successRate: number;
-      expectedReturn: number;
       gamesReached: number;
       gamesWon: number;
-      recommendation: string;
     }> = [];
 
     for (let pos = 3; pos <= 8; pos++) {
@@ -271,80 +239,23 @@ export async function POST(request: NextRequest) {
       });
 
       const successRate = gamesAtPos.length > 0 ? gamesWonAtPos.length / gamesAtPos.length : 0;
-      const growthFactor = GROWTH_FACTORS[pos] || GROWTH_FACTORS[8];
-      const expectedReturn = successRate * growthFactor;
-
-      let recommendation = 'NEUTRAL';
-      if (expectedReturn > 1.3 && successRate > 0.4) {
-        recommendation = 'EXCELENTE';
-      } else if (expectedReturn > 1.1 && successRate > 0.35) {
-        recommendation = 'BUENA';
-      } else if (expectedReturn < 0.8) {
-        recommendation = 'EVITAR';
-      }
-
       cashOutAnalysis.push({
         position: pos,
-        growthFactor,
         successRate: Math.round(successRate * 1000) / 10,
-        expectedReturn: Math.round(expectedReturn * 100) / 100,
         gamesReached: gamesAtPos.length,
         gamesWon: gamesWonAtPos.length,
-        recommendation,
       });
     }
-
-    // Betting strategy based on consecutive wins/losses
-    const bettingStrategy: {
-      consecutiveWins: number;
-      consecutiveLosses: number;
-      recommendedMultiplier: number;
-      explanation: string;
-      riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
-    }[] = [];
 
     const winStreaks = calculateWinStreaks(games);
     const lossStreaks = calculateLossStreaks(games);
 
-    for (let wins = 1; wins <= 5; wins++) {
-      const winRate = winStreaks.filter(s => s >= wins).length / winStreaks.length;
-      const multiplier = Math.min(2.0, 1 + (wins * 0.1)); // Cap at 2x
-
-      bettingStrategy.push({
-        consecutiveWins: wins,
-        consecutiveLosses: 0,
-        recommendedMultiplier: Math.round(multiplier * 100) / 100,
-        explanation: wins <= 2
-          ? 'Apostar base + 10% por cada victoria'
-          : 'Aumentar moderadamente aprovechando racha',
-        riskLevel: wins <= 2 ? 'LOW' : 'MEDIUM',
-      });
-    }
-
-    for (let losses = 1; losses <= 4; losses++) {
-      const lossRate = lossStreaks.filter(s => s >= losses).length / lossStreaks.length;
-      const multiplier = Math.max(0.4, 1 - (losses * 0.15)); // Min 0.4x
-
-      bettingStrategy.push({
-        consecutiveWins: 0,
-        consecutiveLosses: losses,
-        recommendedMultiplier: Math.round(multiplier * 100) / 100,
-        explanation: losses === 1
-          ? 'Reducir apuesta 15% para recuperar'
-          : losses === 2
-          ? 'Reducir apuesta 30% y ser conservador'
-          : 'Minimizar riesgo, apostar mínimo',
-        riskLevel: losses <= 1 ? 'LOW' : losses === 2 ? 'MEDIUM' : 'HIGH',
-      });
-    }
-
-    // Find most profitable patterns
+    // Summarize historical success rates by reveal count.
     const profitablePatterns: Array<{
       pattern: string;
       frequency: number;
       successRate: number;
-      expectedGrowth: number;
-      confidence: 'ALTA' | 'MEDIA' | 'BAJA';
+      sampleSizeBand: 'ALTA' | 'MEDIA' | 'BAJA';
     }> = [];
 
     for (let i = 3; i <= 5; i++) {
@@ -353,20 +264,17 @@ export async function POST(request: NextRequest) {
       const rate = games.filter(g => g.revealedCount >= i).length > 0
         ? freq / games.filter(g => g.revealedCount >= i).length
         : 0;
-      const growth = GROWTH_FACTORS[i] * rate;
-
       profitablePatterns.push({
         pattern: `${i} posiciones seguras`,
         frequency: freq,
         successRate: Math.round(rate * 1000) / 10,
-        expectedGrowth: Math.round(growth * 100) / 100,
-        confidence: freq >= 10 ? 'ALTA' : freq >= 5 ? 'MEDIA' : 'BAJA',
+        sampleSizeBand: freq >= 10 ? 'ALTA' : freq >= 5 ? 'MEDIA' : 'BAJA',
       });
     }
 
-    // Calculate overall win probabilities for optimal betting
+    // Measure the historical rate of games cashed out without hitting a bone.
     const overallWinProb = games.length > 0
-      ? games.filter(g => g.cashOutPosition !== null).length / games.length
+      ? games.filter(g => g.cashOutPosition > 0 && !g.hitBone).length / games.length
       : 0;
 
     const safePositionProb = allChickens.size > 0
@@ -428,24 +336,15 @@ export async function POST(request: NextRequest) {
         .sort((a, b) => b.count - a.count)
         .slice(0, 5),
       cashOutAnalysis,
-      bettingStrategy: bettingStrategy.sort((a, b) => {
-        if (a.consecutiveWins > 0 && b.consecutiveWins > 0) {
-          return a.consecutiveWins - b.consecutiveWins;
-        }
-        if (a.consecutiveLosses > 0 && b.consecutiveLosses > 0) {
-          return a.consecutiveLosses - b.consecutiveLosses;
-        }
-        return 0;
-      }),
       profitablePatterns,
-      optimalStrategy: calculateOptimalStrategy(cashOutAnalysis, bettingStrategy, overallWinProb),
+      optimalStrategy: {
+        explanation: 'No hay una estrategia de retiro validada fuera de muestra; las rachas y frecuencias pasadas no predicen la siguiente partida.',
+      },
       riskManagement: {
         maxConsecutiveLosses: Math.max(...lossStreaks),
         maxConsecutiveWins: Math.max(...winStreaks),
-        recommendedMaxBet: Math.round(0.05 * 100) / 100, // 5% of capital
-        recommendedMinBet: Math.round(0.01 * 100) / 100, // 1% of capital
-        emergencyStopThreshold: 3, // Stop after 3 consecutive losses
       },
+      interpretation: 'Estas métricas describen el historial almacenado; no son recomendaciones de apuesta ni evidencia de rentabilidad.',
     });
   } catch (error) {
     console.error('Error in advanced analysis:', error);
@@ -482,7 +381,6 @@ function calculateWinStreaks(games: any[]): number[] {
 
   return streaks.length > 0 ? streaks : [0];
 }
-
 function calculateLossStreaks(games: any[]): number[] {
   const streaks: number[] = [];
   let currentStreak = 0;
@@ -503,30 +401,4 @@ function calculateLossStreaks(games: any[]): number[] {
   }
 
   return streaks.length > 0 ? streaks : [0];
-}
-
-function calculateOptimalStrategy(
-  cashOutAnalysis: any[],
-  bettingStrategy: any[],
-  overallWinProb: number
-): any {
-  const bestCashOut = cashOutAnalysis
-    .filter(c => c.recommendation === 'EXCELENTE' || c.recommendation === 'BUENA')
-    .sort((a, b) => b.expectedReturn - a.expectedReturn)[0] || cashOutAnalysis[0];
-
-  const conservativeBet = bettingStrategy.find(b => b.consecutiveLosses === 1);
-  const aggressiveBet = bettingStrategy.find(b => b.consecutiveWins === 3);
-
-  return {
-    targetCashOutPosition: bestCashOut?.position || 4,
-    expectedReturn: bestCashOut?.expectedReturn || 1.0,
-    baseBetMultiplier: 1.0,
-    conservativeBetMultiplier: conservativeBet?.recommendedMultiplier || 0.85,
-    aggressiveBetMultiplier: aggressiveBet?.recommendedMultiplier || 1.3,
-    strategyType: overallWinProb > 0.5 ? 'MODERADO' : 'CONSERVADOR',
-    explanation: overallWinProb > 0.5
-      ? 'Probabilidad de victoria superior al 50%. Apostar en posiciones 4-5 con estrategia moderada.'
-      : 'Probabilidad de victoria inferior al 50%. Ser conservador, apostar en posición 3-4 y reducir apuestas tras pérdidas.',
-    dailyGoal: overallWinProb > 0.5 ? 'Crecimiento del 20-30% del capital' : 'Crecimiento del 5-10% del capital',
-  };
 }
