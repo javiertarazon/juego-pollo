@@ -120,6 +120,15 @@ export async function POST(req: NextRequest) {
       console.log(`ML V5 auto-actualizado: Pos ${firstPosition} | ${wasSuccess ? 'EXITO' : 'FALLO'} | Reward: ${reward.toFixed(2)}`);
     }
 
+    const totalRealGames = await db.chickenGame.count({
+      where: { isSimulated: false },
+    });
+    const retrainInterval = 50;
+    const shouldRetrain = totalRealGames > 0 && totalRealGames % retrainInterval === 0;
+    const gamesUntilRetrain = shouldRetrain
+      ? 0
+      : retrainInterval - (totalRealGames % retrainInterval);
+
     // Return success with analysis
     return NextResponse.json({
       success: true,
@@ -133,6 +142,12 @@ export async function POST(req: NextRequest) {
           !hitBone && cashOutPosition !== undefined && cashOutPosition >= 4,
       },
       mlUpdated: revealedPositions.length > 0, // Indica si se actualizó el ML
+      training: {
+        totalRealGames,
+        retrainInterval,
+        shouldRetrain,
+        gamesUntilRetrain,
+      },
     });
   } catch (error) {
     console.error('Error submitting result:', error);

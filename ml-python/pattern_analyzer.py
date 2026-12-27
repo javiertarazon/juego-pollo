@@ -38,7 +38,7 @@ class PatternAnalyzer:
         self.mystake_adaptation = False  # Mystake se está adaptando?
 
         # Configuración
-        self.window_size = 10        # Ventana de análisis
+        self.window_size = 15        # Ventana de análisis: últimas 15 partidas
         self.adaptation_threshold = 0.7  # Umbral para detectar adaptación
 
     def train(self, game_data: list[dict]) -> dict:

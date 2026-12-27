@@ -58,6 +58,76 @@ export const MULTIPLICADORES_POR_HUESOS = {
   4: MULTIPLICADORES_4_HUESOS,
 };
 
+export const DEFAULT_RTP = 0.99;
+
+/**
+ * Calcula el multiplicador teórico basado en RTP para 1-24 huesos
+ * M(k, b) = floor((RTP / P(k, b)) * 100) / 100
+ */
+export function calcularMultiplicadorTeorico(
+  posicionesDescubiertas: number,
+  boneCount: number,
+  rtp: number = DEFAULT_RTP,
+  boardSize: number = 25
+): number {
+  if (!Number.isFinite(rtp) || rtp <= 0 || rtp > 1) {
+    throw new Error('rtp debe ser un número en el rango (0, 1]');
+  }
+  const maxSafe = boardSize - boneCount;
+  if (
+    !Number.isInteger(posicionesDescubiertas) ||
+    posicionesDescubiertas < 1 ||
+    posicionesDescubiertas > maxSafe
+  ) {
+    throw new Error(`posicionesDescubiertas debe ser un entero entre 1 y ${maxSafe}`);
+  }
+
+  const probability = calcularProbabilidadSecuenciaSinHuesos(
+    posicionesDescubiertas,
+    boneCount,
+    boardSize
+  );
+  if (probability <= 0) {
+    throw new Error('La probabilidad para esa selección es cero');
+  }
+
+  return Math.floor((rtp / probability) * 100) / 100;
+}
+
+/**
+ * Genera la tabla completa de multiplicadores teóricos (RTP) para 1..24 huesos
+ */
+export function generarTablaMultiplicadoresRTP(
+  boneCount: number,
+  rtp: number = DEFAULT_RTP,
+  boardSize: number = 25
+): Record<number, number> {
+  if (!Number.isInteger(boneCount) || boneCount < 1 || boneCount >= boardSize) {
+    throw new Error(`boneCount debe ser un entero entre 1 y ${boardSize - 1}`);
+  }
+
+  const table: Record<number, number> = {};
+  const maxSafe = boardSize - boneCount;
+  for (let k = 1; k <= maxSafe; k++) {
+    table[k] = calcularMultiplicadorTeorico(k, boneCount, rtp, boardSize);
+  }
+  return table;
+}
+
+/**
+ * Genera todas las tablas de multiplicadores teóricos para 1 a 24 huesos
+ */
+export function generarTodasLasTablasRTP(
+  rtp: number = DEFAULT_RTP,
+  boardSize: number = 25
+): Record<number, Record<number, number>> {
+  const allTables: Record<number, Record<number, number>> = {};
+  for (let boneCount = 1; boneCount < boardSize; boneCount++) {
+    allTables[boneCount] = generarTablaMultiplicadoresRTP(boneCount, rtp, boardSize);
+  }
+  return allTables;
+}
+
 export function obtenerTablaMultiplicadores(
   boneCount: number
 ): Record<number, number> | undefined {

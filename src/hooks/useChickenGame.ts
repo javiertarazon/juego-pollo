@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { obtenerTablaMultiplicadores } from '@/lib/multipliers';
+import { obtenerTablaMultiplicadores, generarTablaMultiplicadoresRTP } from '@/lib/multipliers';
 
 export type CellState = 'hidden' | 'chicken' | 'bone' | 'suggested';
 
@@ -39,7 +39,7 @@ export interface GameState {
   // Config
   boneCount: number;
   tipoAsesor: 'original' | 'rentable';
-  objetivoRentable: 2 | 3;
+  objetivoRentable: 2 | 3 | 5;
 }
 
 export function useChickenGame() {
@@ -68,10 +68,13 @@ export function useChickenGame() {
   const [totalDerrotas, setTotalDerrotas] = useState<number>(0);
 
   // Config
-  const [boneCount, setBoneCount] = useState<number>(4);
-  const MULTIPLIERS: Record<number, number> = obtenerTablaMultiplicadores(boneCount) ?? {};
-  const [tipoAsesor, setTipoAsesor] = useState<'original' | 'rentable'>('original');
-  const [objetivoRentable, setObjetivoRentable] = useState<2 | 3>(2);
+  const [boneCount, setBoneCount] = useState<number>(2);
+  const MULTIPLIERS: Record<number, number> =
+    obtenerTablaMultiplicadores(boneCount) ??
+    (boneCount >= 1 && boneCount <= 24 ? generarTablaMultiplicadoresRTP(boneCount) : {});
+  const [tipoAsesor, setTipoAsesor] = useState<'original' | 'rentable'>('rentable');
+  const [objetivoRentable, setObjetivoRentable] = useState<2 | 3 | 5>(5);
+  const [awaitingRealBones, setAwaitingRealBones] = useState(false);
 
   // Mark suggested position on board
   const markSuggestedPosition = useCallback((pos: number) => {
@@ -176,8 +179,15 @@ export function useChickenGame() {
       console.error('Error submitting position result:', error);
     }
 
+    // Si se alcanzó el objetivo preestablecido (p. ej. 3 posiciones seguras), detener y pedir huesos reales
+    if (tipoAsesor === 'rentable' && newChickens.length >= objetivoRentable) {
+      setAwaitingRealBones(true);
+      setGameActive(false);
+      return;
+    }
+
     await calculateAndSuggest(newChickens, revealedBones);
-  }, [suggestedPosition, revealedChickens, revealedBones, cells, boneCount, calculateAndSuggest]);
+  }, [suggestedPosition, revealedChickens, revealedBones, cells, boneCount, tipoAsesor, objetivoRentable, calculateAndSuggest]);
 
   // Confirm bone
   const handleConfirmBone = useCallback(async () => {
@@ -229,6 +239,7 @@ export function useChickenGame() {
     setTotalChickens(0);
     setCurrentMultiplier(1.0);
     setSuggestedPosition(null);
+    setAwaitingRealBones(false);
     await calculateAndSuggest([], []);
   }, [calculateAndSuggest]);
 
@@ -319,6 +330,7 @@ export function useChickenGame() {
     boneCount,
     tipoAsesor,
     objetivoRentable,
+    awaitingRealBones,
 
     // Actions
     setBoneCount,
