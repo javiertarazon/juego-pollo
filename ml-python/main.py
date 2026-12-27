@@ -113,19 +113,43 @@ class MLServiceState:
         if model_path.exists():
             try:
                 data = joblib.load(model_path)
-                self.total_games_trained = data.get("total_games", 0)
-                self.is_trained = True
+                required_keys = ("neural_network", "pattern_analyzer", "markov", "ensemble")
+                if not all(key in data and data[key] is not None for key in required_keys):
+                    self.is_trained = False
+                    self.total_games_trained = 0
+                    self.last_training_time = None
+                    print("Archivo de modelo incompleto: se requiere reentrenamiento.")
+                    return
+
+                self.neural_net = data["neural_network"]
+                self.pattern_analyzer = data["pattern_analyzer"]
+                self.markov = data["markov"]
+                self.ensemble = data["ensemble"]
+                self.total_games_trained = int(data.get("total_games", 0))
                 self.last_training_time = data.get("last_training_time")
-                print(f"Modelos cargados: {self.total_games_trained} partidas")
+                if isinstance(self.last_training_time, str):
+                    try:
+                        self.last_training_time = datetime.fromisoformat(self.last_training_time)
+                    except ValueError:
+                        self.last_training_time = None
+                self.is_trained = self.total_games_trained > 0
+                print(f"Modelos cargados: {self.total_games_trained} partidas (is_trained={self.is_trained})")
             except Exception as e:
+                self.is_trained = False
+                self.total_games_trained = 0
+                self.last_training_time = None
                 print(f"Error cargando modelos: {e}")
 
     def save_models(self):
         """Guardar modelos entrenados"""
         model_path = MODEL_DIR / "ensemble_model.pkl"
         data = {
+            "neural_network": self.neural_net,
+            "pattern_analyzer": self.pattern_analyzer,
+            "markov": self.markov,
+            "ensemble": self.ensemble,
             "total_games": self.total_games_trained,
-            "last_training_time": datetime.now(),
+            "last_training_time": self.last_training_time or datetime.now(),
             "version": "2.0.0",
         }
         joblib.dump(data, model_path)
@@ -244,6 +268,8 @@ async def predict(request: PredictRequest):
 
         return {
             "success": True,
+            "is_trained": True,
+            "is_fallback": False,
             "suggestion": {
                 "position": int(prediction["position"]),
                 "confidence": round(float(prediction["confidence"]), 3),
@@ -339,19 +365,19 @@ async def _heuristic_prediction(request: PredictRequest):
     # Seleccionar la posición más segura disponible
     if safe_available:
         selected = safe_available[0]
-        confidence = 0.72
     elif non_dangerous:
         selected = non_dangerous[0]
-        confidence = 0.55
     else:
         selected = available[0] if available else 1
-        confidence = 0.40
 
+    # No reportar una confianza fija como si fuera precisión predictiva
     return {
         "success": True,
+        "is_trained": False,
+        "is_fallback": True,
         "suggestion": {
             "position": selected,
-            "confidence": confidence,
+            "confidence": 0.0,
             "strategy": "HEURISTIC",
             "model": "fallback",
         },

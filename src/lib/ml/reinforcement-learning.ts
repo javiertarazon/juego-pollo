@@ -39,6 +39,7 @@ interface MLState {
   positionQValues: Record<number, number>; // Q-values por posición (aprendizaje)
   positionSuccessRate: Record<number, { wins: number; total: number }>; // Tasa de éxito
   explorationCount: number; // Contador de exploraciones
+  exploitationCount: number; // Contador de explotaciones
   // Análisis adaptativo
   lastAdaptiveAnalysis: Date | null;
   adaptiveScores: Record<number, number>; // Scores adaptativos por posición
@@ -58,6 +59,7 @@ let mlState: MLState = {
   positionQValues: {},
   positionSuccessRate: {},
   explorationCount: 0,
+  exploitationCount: 0,
   lastAdaptiveAnalysis: null,
   adaptiveScores: {},
   // Sistema de stop-loss
@@ -481,6 +483,7 @@ export async function selectPositionML(
   } else {
     // EXPLOTACIÓN: Seleccionar mejor Q-value
     strategy = 'EXPLOIT';
+    mlState.exploitationCount++;
     
     // Actualizar análisis adaptativo si es necesario
     await actualizarAnalisisAdaptativo();
@@ -619,9 +622,6 @@ export async function updateMLFromGame(
     mlState.positionSuccessRate[position].wins++;
   }
 
-  // Guardar estado en disco para persistencia
-  saveMLStateToFile(mlState);
-
   // Actualizar secuencia de posiciones seguras
   if (wasSuccess) {
     mlState.consecutiveSafePositions.unshift(position);
@@ -649,6 +649,9 @@ export async function updateMLFromGame(
   // Incrementar contador de partidas
   mlState.totalGames++;
 
+  // Guardar estado en disco para persistencia (después de actualizar todos los contadores)
+  saveMLStateToFile(mlState);
+
   console.log(
     `ML Actualizado: Pos ${position} | ${wasSuccess ? 'EXITO' : 'FALLO'} | Q: ${currentQ.toFixed(3)} -> ${mlState.positionQValues[position].toFixed(3)} | Epsilon: ${mlState.epsilon.toFixed(3)}`
   );
@@ -661,23 +664,23 @@ export function getMLStats() {
   const topPositions = Object.entries(mlState.positionQValues)
     .sort(([, a], [, b]) => b - a)
     .slice(0, 10)
-    .map(([pos, qValue]) => ({
-      position: parseInt(pos),
-      qValue: qValue.toFixed(3),
-      successRate: mlState.positionSuccessRate[parseInt(pos)]
-        ? (
-            (mlState.positionSuccessRate[parseInt(pos)].wins /
-              mlState.positionSuccessRate[parseInt(pos)].total) *
-            100
-          ).toFixed(1) + '%'
-        : 'N/A',
-    }));
+    .map(([pos, qValue]) => {
+      const stats = mlState.positionSuccessRate[parseInt(pos)];
+      return {
+        position: parseInt(pos),
+        qValue: qValue.toFixed(3),
+        successRate:
+          stats && stats.total > 0
+            ? ((stats.wins / stats.total) * 100).toFixed(1) + '%'
+            : 'N/A',
+      };
+    });
 
   return {
     totalGames: mlState.totalGames,
     epsilon: mlState.epsilon.toFixed(3),
     explorationCount: mlState.explorationCount,
-    exploitationCount: mlState.totalGames - mlState.explorationCount,
+    exploitationCount: mlState.exploitationCount,
     lastZoneUsed: mlState.lastZoneUsed,
     consecutiveSafePositions: mlState.consecutiveSafePositions,
     topPositions,
@@ -699,6 +702,12 @@ export function resetMLState() {
     positionQValues: {},
     positionSuccessRate: {},
     explorationCount: 0,
+    exploitationCount: 0,
+    lastAdaptiveAnalysis: null,
+    adaptiveScores: {},
+    rachaDerrota: 0,
+    stopLossActivado: false,
+    initialized: false,
   };
   initializeMLState();
 }

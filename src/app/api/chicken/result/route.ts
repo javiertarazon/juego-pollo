@@ -108,11 +108,13 @@ export async function POST(req: NextRequest) {
       await updatePatterns(revealedPositions, bonePositions, boneCount);
     }
 
-    // 🤖 ML V5: Auto-update after each game
+    // 🤖 ML V5: Auto-update after each game using the actual outcome of firstPosition
     if (revealedPositions.length > 0) {
       const firstPosition = revealedPositions[0];
-      const wasSuccess = !hitBone;
-      const reward = hitBone ? 0 : safeCashOutPosition / (25 - boneCount);
+      const wasSuccess = !bonePositions.includes(firstPosition);
+      const reward = wasSuccess
+        ? (hitBone ? 1 / (25 - boneCount) : safeCashOutPosition / (25 - boneCount))
+        : 1;
       
       await updateMLFromGame(firstPosition, wasSuccess, reward);
       console.log(`ML V5 auto-actualizado: Pos ${firstPosition} | ${wasSuccess ? 'EXITO' : 'FALLO'} | Reward: ${reward.toFixed(2)}`);
