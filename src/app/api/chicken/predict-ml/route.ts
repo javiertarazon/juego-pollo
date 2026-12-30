@@ -21,9 +21,9 @@ const requestSchema = z.object({
     .optional()
     .default("original"),
   objetivoRentable: z
-    .union([z.literal(2), z.literal(3)])
+    .union([z.literal(2), z.literal(3), z.literal(5)])
     .optional()
-    .default(2),
+    .default(5),
   boneCount: z.number().int().min(2).max(4).optional().default(4),
   recentBonePositions: z
     .array(z.array(z.number().int().min(1).max(25)))

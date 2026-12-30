@@ -15,6 +15,10 @@ from collections import defaultdict
 from typing import Optional
 
 
+def _int_defaultdict():
+    return defaultdict(int)
+
+
 class PatternAnalyzer:
     """Analizador de patrones adaptativo"""
 
@@ -28,7 +32,7 @@ class PatternAnalyzer:
         # Estadísticas
         self.bone_frequency = defaultdict(int)    # Frecuencia de huesos por posición
         self.chicken_frequency = defaultdict(int)  # Frecuencia de pollos por posición
-        self.position_transitions = defaultdict(lambda: defaultdict(int))  # Transiciones
+        self.position_transitions = defaultdict(_int_defaultdict)  # Transiciones
         self.streak_data = {"wins": 0, "losses": 0, "current_streak": 0}
 
         # Patrones detectados

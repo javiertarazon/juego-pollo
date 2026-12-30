@@ -17,12 +17,16 @@ from collections import defaultdict
 from typing import Optional
 
 
+def _int_defaultdict():
+    return defaultdict(int)
+
+
 class MarkovPredictor:
     """Predictor basado en cadenas de Markov"""
 
     def __init__(self):
         self.transition_matrix = np.zeros((25, 25))  # Matriz de transición
-        self.bi_transition = defaultdict(lambda: defaultdict(int))  # 2do orden
+        self.bi_transition = defaultdict(_int_defaultdict)  # 2do orden
         self.stationary_dist = np.ones(25) / 25  # Distribución estacionaria
         self.bone_transition = np.zeros((25, 25))  # Transición de huesos
         self.is_trained = False

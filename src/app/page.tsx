@@ -56,6 +56,7 @@ import {
 import {
   calcularRetornoEsperado,
   obtenerTablaMultiplicadores,
+  generarTablaMultiplicadoresRTP,
 } from '@/lib/multipliers';
 
 type CellState = 'hidden' | 'chicken' | 'bone' | 'suggested';
@@ -82,8 +83,10 @@ export default function ChickenAIAdvisor() {
     setMounted(true);
   }, []);
 
-  const [boneCount, setBoneCount] = useState<number>(4);
-  const MULTIPLIERS: Record<number, number> = obtenerTablaMultiplicadores(boneCount) ?? {};
+  const [boneCount, setBoneCount] = useState<number>(2);
+  const MULTIPLIERS: Record<number, number> =
+    obtenerTablaMultiplicadores(boneCount) ??
+    (boneCount >= 1 && boneCount <= 24 ? generarTablaMultiplicadoresRTP(boneCount) : {});
   const [gameId, setGameId] = useState<string | null>(null);
   
   // Balance y apuesta
@@ -144,8 +147,8 @@ export default function ChickenAIAdvisor() {
   const [advisorTrainingData, setAdvisorTrainingData] = useState<any>(null);
 
   // Asesor ML state
-  const [tipoAsesor, setTipoAsesor] = useState<'original' | 'rentable'>('original');
-  const [objetivoRentable, setObjetivoRentable] = useState<2 | 3>(2);
+  const [tipoAsesor, setTipoAsesor] = useState<'original' | 'rentable'>('rentable');
+  const [objetivoRentable, setObjetivoRentable] = useState<2 | 3 | 5>(5);
 
   // ML Patterns state
   interface MLPatterns {
@@ -756,8 +759,10 @@ export default function ChickenAIAdvisor() {
     setTotalChickens(newChickens.length);
 
     // Update multiplier
+    const nextMultiplier =
+      MULTIPLIERS[newChickens.length as keyof typeof MULTIPLIERS] ?? currentMultiplier;
     if (MULTIPLIERS[newChickens.length as keyof typeof MULTIPLIERS]) {
-      setCurrentMultiplier(MULTIPLIERS[newChickens.length as keyof typeof MULTIPLIERS]);
+      setCurrentMultiplier(nextMultiplier);
     }
 
     setSuggestedPosition(null);
@@ -766,8 +771,12 @@ export default function ChickenAIAdvisor() {
     // Submit result to database
     await submitPositionResult(pos, 'chicken');
 
-    // console.log('===== Confirming chicken completed =====');
-    // console.log('Current chickens:', newChickens);
+    // Retiro automático al alcanzar el objetivo preestablecido (p. ej. 5 posiciones seguras)
+    if (tipoAsesor === 'rentable' && newChickens.length >= objetivoRentable) {
+      setGameActive(false);
+      await handleWithdraw(newChickens.length, nextMultiplier);
+      return;
+    }
 
     // Calculate and suggest next - pass updated chickens
     await calculateAndSuggest(newChickens, revealedBones);
@@ -834,20 +843,19 @@ export default function ChickenAIAdvisor() {
   };
 
   // Handle withdraw/restart (mantiene rachas y estadísticas)
-  const handleWithdraw = async () => {
-    if (totalChickens < 1) {
+  const handleWithdraw = async (chickensOverride?: number, multiplierOverride?: number) => {
+    const chickensAtWithdraw = chickensOverride ?? totalChickens;
+    if (chickensAtWithdraw < 1) {
       return;
     }
 
-    console.log('💰 ===== RETIRO EXITOSO =====');
-    console.log('📊 Estado actual:', { totalChickens, currentMultiplier, revealedChickens, revealedBones });
+    const multiplierAtWithdraw = multiplierOverride ?? currentMultiplier;
 
-    // GUARDAR valores antes del reset para mostrar en el mensaje
-    const chickensAtWithdraw = totalChickens;
-    const multiplierAtWithdraw = currentMultiplier;
+    console.log('💰 ===== RETIRO EXITOSO =====');
+    console.log('📊 Estado actual:', { chickensAtWithdraw, multiplierAtWithdraw, revealedChickens, revealedBones });
 
     // Calculate current multiplier before reset
-    const currentMultiplierValue = currentMultiplier;
+    const currentMultiplierValue = multiplierAtWithdraw;
     
     // Registrar ganancia en la sesión
     try {
@@ -858,7 +866,7 @@ export default function ChickenAIAdvisor() {
           sessionId: sessionId || `session-${Date.now()}`,
           tipo: 'GANANCIA',
           apuesta: apuestaActual,
-          posicionesDescubiertas: totalChickens
+          posicionesDescubiertas: chickensAtWithdraw
         })
       });
       
@@ -3029,7 +3037,7 @@ ${result.recomendacion}
                         <Label htmlFor="objetivoRentable" className="text-xs">Objetivo:</Label>
                         <Select
                           value={objetivoRentable.toString()}
-                          onValueChange={(value) => setObjetivoRentable(parseInt(value) as 2 | 3)}
+                          onValueChange={(value) => setObjetivoRentable(parseInt(value) as 2 | 3 | 5)}
                         >
                           <SelectTrigger id="objetivoRentable" className="w-full h-9">
                             <SelectValue />
@@ -3040,6 +3048,9 @@ ${result.recomendacion}
                             </SelectItem>
                             <SelectItem value="3">
                               <span className="text-sm">3 Pos (pago bruto 1.71x si aciertas)</span>
+                            </SelectItem>
+                            <SelectItem value="5">
+                              <span className="text-sm">5 Pos (2 huesos: 1.56x teórico 99% RTP)</span>
                             </SelectItem>
                           </SelectContent>
                         </Select>
